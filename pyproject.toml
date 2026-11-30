@@ -140,11 +140,11 @@ sbatch_args = { account = "def-amw8" }
 # $HOME isn't mounted on Trillium's compute nodes, so a job submitted from the default $HOME
 # location is rejected ("Job output requested to be written to a filesystem not available on
 # compute nodes"). Keep the project on $SCRATCH instead.
-project_dir = "$SCRATCH/repos/cluv"
+project_dir = "$SCRATCH/repos/model-uncertainty-exploration"
 
 [tool.cluv.clusters.trillium-gpu]
 sbatch_args = { account = "def-amw8" }
-project_dir = "$SCRATCH/repos/cluv"
+project_dir = "$SCRATCH/repos/model-uncertainty-exploration"
 
 [tool.cluv.clusters.narval]
 # Mila doesn't have an allocation on Narval anymore.
