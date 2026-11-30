@@ -19,7 +19,7 @@ mkdir -p "/scratch/${USER}/logs/mue/${SLURM_JOB_NAME}"
 module load python/3.13 cuda/12
 
 if [[ ! -d .venv ]]; then
-    echo "Missing .venv in $REPO_ROOT — run slurm/setup.sh first."
+    echo "Missing .venv in $REPO_ROOT — run cluv sync before running"
     exit 1
 fi
 

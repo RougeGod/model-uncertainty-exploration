@@ -65,7 +65,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
 
     if not (REPO_ROOT / ".venv").is_dir():
         print(
-            f"No .venv in {REPO_ROOT} — run {SCRIPT_DIR / 'setup.sh'}", file=sys.stderr
+            f"No .venv in {REPO_ROOT} — run cluv sync locally", file=sys.stderr
         )
         return 1
 
