@@ -1,12 +1,6 @@
 #!/bin/bash
-#SBATCH --time=3:00:00
-#SBATCH --nodes=1
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=1
-#SBATCH --mem-per-cpu=32G
-#SBATCH --gres=gpu:l40s:1
-#SBATCH --output=/scratch/%u/logs/mue/%x/%j_%a.out
-#SBATCH --error=/scratch/%u/logs/mue/%x/%j_%a.err
+# sbatch options come from [tool.cluv.sbatch_args] in pyproject.toml (all clusters,
+# with per-cluster overrides) and from per-experiment flags in slurm/__main__.py.
 
 set -euo pipefail
 
