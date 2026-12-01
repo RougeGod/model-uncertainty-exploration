@@ -102,7 +102,7 @@ def job_names(exp: Experiment) -> set[str]:
 
 
 def active_task_ids_for_experiment(
-    exp: Experiment, *,
+    exp: Experiment
 ) -> set[int]:
     active: set[int] = set()
     # Union the active task IDs across every label-derived job name. This is correct
@@ -118,7 +118,6 @@ def tasks_to_submit(
     exp: Experiment,
     *,
     skip_active: bool = True,
-    user: str | None = None,
 ) -> tuple[list[int], int, int]:
     active = active_task_ids_for_experiment(exp) if skip_active else set()
     complete = 0
