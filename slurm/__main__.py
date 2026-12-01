@@ -104,7 +104,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
             f"({len(task_ids)} tasks, 1 full L40S x {exp.time_limit} "
             f"/ {exp.mem_per_cpu} each{label_note})"
         )
-        print(f"Monitor: squeue -u $USER -j {job_id}")
+        # print(f"Monitor: squeue -u $USER -j {job_id}") #cluv supplies this command automatically
         print(f"Logs:    /scratch/$USER/logs/mue/{name}/{job_id}_*.out")
     return 0
 
