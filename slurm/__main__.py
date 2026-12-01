@@ -27,23 +27,24 @@ from slurm.grid import (
 from slurm.queue import array_spec
 
 
-def _sbatch_args(
+def _submission_command(
     exp: Experiment,
     label: str,
     to_submit: list[int],
-    account: str | None,
+    cluster: str = "first"
 ) -> list[str]:
     name = job_name(exp, label)
     args = [
+		"cluv"
+		"submit",
+		cluster,
+		str(SBATCH_SCRIPT),
         f"--job-name={name}",
         f"--time={exp.time_limit}",
         f"--mem-per-cpu={exp.mem_per_cpu}",
-        f"--export=ALL,REPO_ROOT={REPO_ROOT},EXPERIMENT={exp.name}",
+        #f"--export=ALL,REPO_ROOT={REPO_ROOT},EXPERIMENT={exp.name}",
         f"--array={array_spec(to_submit)}",
-        str(SBATCH_SCRIPT),
     ]
-    if account:
-        args.insert(1, f"--account={account}")
     return args
 
 
@@ -82,9 +83,9 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
             f"To submit: {len(to_submit)}"
         )
         for label, task_ids in sorted(by_label.items()):
-            sbatch_args = _sbatch_args(exp, label, task_ids, args.account)
+            submission_command = _submission_command(exp, label, task_ids, args.account)
             label_note = f" (label={label!r})" if label else ""
-            print(f"Would run{label_note}: sbatch {' '.join(sbatch_args)}")
+            print(f"Would run{label_note}: sbatch {' '.join(submission_command)}")
         return 0
 
     if not to_submit:
@@ -95,9 +96,9 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
     for label, task_ids in sorted(by_label.items()):
         name = job_name(exp, label)
         (scratch / name).mkdir(parents=True, exist_ok=True)
-        sbatch_args = _sbatch_args(exp, label, task_ids, args.account)
+        submission_command = _submission_command(exp, label, task_ids, args.account)
         result = subprocess.run(
-            ["sbatch", *sbatch_args], capture_output=True, text=True, check=True
+            [*submission_command], capture_output=True, text=True, check=True
         )
         job_id = result.stdout.split()[-1]
         label_note = f", label={label!r}" if label else ""
