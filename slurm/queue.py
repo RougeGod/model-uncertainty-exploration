@@ -18,14 +18,14 @@ def _parse_squeue_array_line(line: str) -> int | None:
 
 def active_task_ids(job_name: str, *, user: str | None = None) -> set[int]:
     cmd = [
+		"cluv",
+		"sh",
         "squeue",
-        "-u",
-        user or os.environ.get("USER", ""),
-        "-n",
-        job_name,
-        "-h",
-        "-o",
-        "%i",
+        "--me" #display only jobs by my user
+        "-n", job_name, #display only jobs with specified name
+        "-r", #display each job in an array
+        "-h", #display data with no header
+        "-o", "%i", #format to get only job IDs
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, check=True)
