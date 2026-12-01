@@ -18,7 +18,6 @@ from pathlib import Path
 from slurm.experiments import EXPERIMENTS
 from slurm.grid import (
     REPO_ROOT,
-    SBATCH_SCRIPT,
     SCRIPT_DIR,
     Experiment,
     job_name,
@@ -35,14 +34,12 @@ def _submission_command(
 ) -> list[str]:
     name = job_name(exp, label)
     args = [
-		"cluv"
-		"submit",
-		cluster,
-		str(SBATCH_SCRIPT),
+        "cluv",
+        "submit",
+        cluster,
         f"--job-name={name}",
         f"--time={exp.time_limit}",
         f"--mem-per-cpu={exp.mem_per_cpu}",
-        #f"--export=ALL,REPO_ROOT={REPO_ROOT},EXPERIMENT={exp.name}",
         f"--array={array_spec(to_submit)}",
     ]
     return args
