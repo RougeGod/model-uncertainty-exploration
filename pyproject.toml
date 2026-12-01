@@ -52,11 +52,11 @@ markers = [
 job_script_path = "scripts/job.sh"
 
 # Where to store job results by default.
-results_path = "$SCRATCH/logs/model-uncertainty-exploration"
+results_path = "$SCRATCH/model-uncertainty-exploration/runs"
 
 # On clusters, Cluv creates a symlink (a shortcut) in your project folder to the results_path dir.
 # This makes it easier to keep your project in $HOME and to see the results which are on $SCRATCH.
-results_symlink = "logs"
+results_symlink = "runs"
 
 ## The path where the project should be replicated on remote clusters.
 # project_dir = "$HOME/<project_name>"
@@ -95,18 +95,13 @@ nodes = "1"
 ntasks = "1"
 cpus-per-task = "1"
 mem-per-cpu= "32G"
-gpus = "1" #no need to specify type of GPU, cluster-specific overrides or
-#CLI flags will also take precedence
-output = "/scratch/%u/logs/mue/%x/%j_%a.out"
-error = "/scratch/%u/logs/mue/%x/%j_%a.err"
+gpus = "1" #no need to specify type of GPU, cluster-specific overrides (i.e. for MIG) take precedence
+output = "runs/slurm/%x_%A_%a.out"
+error = "runs/slurm/%x_%A_%a.err"
 
 
 
 ###  --------------   Clusters Config   --------------  ###
-
-[tool.cluv.clusters.mila]
-# Overrides specific to the Mila cluster.
-env = { UV_OFFLINE = "0", WANDB_MODE = "online" }
 
 [tool.cluv.clusters.tamia]
 sbatch_args = { account= "aip-amw8" }
