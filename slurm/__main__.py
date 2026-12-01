@@ -60,6 +60,10 @@ def _cmd_list(experiments: dict[str, Experiment]) -> int:
 
 def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) -> int:
     exp = experiments[args.experiment]
+    if hasattr(args, "cluster"):
+        cluster = args.cluster
+    else:
+        cluster = "first"
 
     if not (REPO_ROOT / ".venv").is_dir():
         print(
@@ -80,9 +84,9 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
             f"To submit: {len(to_submit)}"
         )
         for label, task_ids in sorted(by_label.items()):
-            submission_command = _submission_command(exp, label, task_ids, args.account)
+            submission_command = _submission_command(exp, label, task_ids, cluster)
             label_note = f" (label={label!r})" if label else ""
-            print(f"Would run{label_note}: sbatch {' '.join(submission_command)}")
+            print(f"Would run{label_note}: {' '.join(submission_command)}")
         return 0
 
     if not to_submit:
@@ -93,7 +97,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
     for label, task_ids in sorted(by_label.items()):
         name = job_name(exp, label)
         (scratch / name).mkdir(parents=True, exist_ok=True)
-        submission_command = _submission_command(exp, label, task_ids, args.account)
+        submission_command = _submission_command(exp, label, task_ids, cluster)
         result = subprocess.run(
             [*submission_command], capture_output=True, text=True, check=True
         )
