@@ -29,7 +29,7 @@ if [[ ! -d "$project_root/.venv" ]]; then
 fi
 
 # Run from a private clone at the submitted commit, so later `cluv sync` calls can't change
-# the code or virtualenv under a running job.
+# the code or virtualenv before a submitted job runs
 # cluv sets GIT_COMMIT to the commit it synced to the cluster before submitting.
 : "${GIT_COMMIT:?GIT_COMMIT not set; submit with cluv}"
 echo "Cloning $project_root at $GIT_COMMIT into $workdir"
