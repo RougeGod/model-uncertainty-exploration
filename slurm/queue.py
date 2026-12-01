@@ -16,12 +16,12 @@ def _parse_squeue_array_line(line: str) -> int | None:
     return None
 
 
-def active_task_ids(job_name: str, *, user: str | None = None) -> set[int]:
+def active_task_ids(job_name: str, *,) -> set[int]:
     cmd = [
-		"cluv",
-		"sh",
+        "cluv",
+        "sh",
         "squeue",
-        "--me" #display only jobs by my user
+        "--me", #display only jobs by my user
         "-n", job_name, #display only jobs with specified name
         "-r", #display each job in an array
         "-h", #display data with no header
