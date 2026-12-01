@@ -9,7 +9,6 @@ from slurm.queue import active_task_ids
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
-SBATCH_SCRIPT = SCRIPT_DIR / "run.sbatch"
 CONFIG_NAME = "config.json"
 
 CLASSIC_ENVS = (
