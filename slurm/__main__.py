@@ -60,10 +60,6 @@ def _cmd_list(experiments: dict[str, Experiment]) -> int:
 
 def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) -> int:
     exp = experiments[args.experiment]
-    if hasattr(args, "cluster"):
-        cluster = args.cluster
-    else:
-        cluster = "first"
 
     if not (REPO_ROOT / ".venv").is_dir():
         print(
@@ -84,7 +80,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
             f"To submit: {len(to_submit)}"
         )
         for label, task_ids in sorted(by_label.items()):
-            submission_command = _submission_command(exp, label, task_ids, cluster)
+            submission_command = _submission_command(exp, label, task_ids, args.cluster)
             label_note = f" (label={label!r})" if label else ""
             print(f"Would run{label_note}: {' '.join(submission_command)}")
         return 0
@@ -97,7 +93,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
     for label, task_ids in sorted(by_label.items()):
         name = job_name(exp, label)
         (scratch / name).mkdir(parents=True, exist_ok=True)
-        submission_command = _submission_command(exp, label, task_ids, cluster)
+        submission_command = _submission_command(exp, label, task_ids, args.cluster)
         result = subprocess.run(
             [*submission_command], capture_output=True, text=True, check=True
         )
@@ -115,7 +111,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
 
 def main() -> int:
     names = sorted(EXPERIMENTS)
-    parser = argparse.ArgumentParser(description="Vulcan SLURM experiment grids.")
+    parser = argparse.ArgumentParser(description="SLURM experiment grids.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="list registered experiments").set_defaults(
@@ -131,6 +127,10 @@ def main() -> int:
         default=os.environ.get("SLURM_ACCOUNT"),
         help="SLURM account (default: $SLURM_ACCOUNT)",
     )
+    submit.add_argument(
+        "--cluster", default="first",
+        help="cluster to submit experiments to (default: first)"
+        )
     submit.set_defaults(func=lambda args: _cmd_submit(args, EXPERIMENTS))
 
     args = parser.parse_args()
