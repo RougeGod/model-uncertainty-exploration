@@ -93,10 +93,8 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         print("Nothing to submit (all tasks complete or already queued/running).")
         return 0
 
-    scratch = Path("/scratch") / os.environ.get("USER", "") / "logs" / "mue"
     for label, task_ids in sorted(by_label.items()):
         name = job_name(exp, label)
-        (scratch / name).mkdir(parents=True, exist_ok=True)
         submission_command = _submission_command(exp, label, task_ids, args.cluster)
         result = subprocess.run(
             [*submission_command], capture_output=True, text=True, check=True
