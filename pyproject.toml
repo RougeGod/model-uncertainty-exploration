@@ -77,7 +77,9 @@ MPLBACKEND = "Agg"
 OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"
 MKL_NUM_THREADS = "1"
-XLA_FLAGS = "--xla_gpu_deterministic_ops=true --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+xla_gpu_deterministic_ops= "true"
+xla_cpu_multi_thread_eigen="false" 
+intra_op_parallelism_threads="1"
 XLA_PYTHON_CLIENT_MEM_FRACTION = "0.9"
 
 
