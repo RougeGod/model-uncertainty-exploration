@@ -13,12 +13,10 @@ import os
 import subprocess
 import sys
 from collections import defaultdict
-from pathlib import Path
 
 from slurm.experiments import EXPERIMENTS
 from slurm.grid import (
     REPO_ROOT,
-    SCRIPT_DIR,
     Experiment,
     job_name,
     tasks_to_submit,
