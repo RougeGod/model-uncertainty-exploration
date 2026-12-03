@@ -41,6 +41,10 @@ uv sync --frozen --directory "$workdir"
 # runs/ is gitignored, so the clone lacks it; point it at the shared results dir.
 ln -s "$(readlink -f "$project_root/runs")" "$workdir/runs"
 
+export XLA_FLAGS="--xla_gpu_deterministic_ops=true --xla_cpu_multi_thread_eigen=false"
+
+
+
 cd "$workdir"
 VENV="$workdir/.venv/bin/python"
 eval "$("$VENV" -m slurm.prepare_task "$EXPERIMENT" "$task_id")"
