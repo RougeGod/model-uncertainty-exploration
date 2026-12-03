@@ -1,7 +1,7 @@
 """SLURM queue helpers."""
 
-import os
 import subprocess
+
 
 #return the job name and array task ids of each running job,
 #or None if the job is non-array
