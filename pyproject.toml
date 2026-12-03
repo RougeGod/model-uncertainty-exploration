@@ -59,7 +59,7 @@ results_path = "$SCRATCH/model-uncertainty-exploration/runs"
 results_symlink = "runs"
 
 ## The path where the project should be replicated on remote clusters.
-# project_dir = "$HOME/<project_name>"
+project_dir = "$HOME/model-uncertainty-exploration"
 
 ## Where to read the data from when synchronizing data to all clusters.
 # data_source = "<cluster>:<dataset_path_on_the_cluster>"
