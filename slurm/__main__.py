@@ -41,6 +41,10 @@ def _submission_command(
         f"--time={exp.time_limit}",
         f"--mem-per-cpu={exp.mem_per_cpu}",
         f"--array={array_spec(to_submit)}",
+        "--parsable",
+        "--no-fetch-results",
+        "--", #separate sbatch args from experiment args
+        exp.name,
     ]
     return args
 
