@@ -68,13 +68,23 @@ def test_submit_command_uses_cluv():
     assert all(f.startswith("--") for f in flags), flags
     assert f"--job-name={grid.job_name(exp, label)}" in flags
     assert f"--time={exp.time_limit}" in flags
-    assert f"--mem-per-cpu={exp.mem_per_cpu}" in flags
+    # classic_grid uses each cluster's default memory, so no CLI memory request.
+    assert not any(f.startswith("--mem") for f in flags)
     assert "--array=0,3,7" in flags
     assert "--parsable" in flags
     assert "--no-fetch-results" in flags
     # Accounts, GPUs and the environment come from [tool.cluv] config, not the CLI.
     for banned in ("--account", "--export", "--gres", "--gpus", "--vram"):
         assert not any(f.startswith(banned) for f in flags), banned
+
+
+def test_submit_command_passes_explicit_memory():
+    from slurm.__main__ import _submission_command
+
+    exp = EXPERIMENTS["classic_plan_every_cheap_model_long"]
+    assert exp.mem_per_cpu == "128G"
+    argv = _submission_command(exp, exp.configs[0].label, [0], cluster="first")
+    assert "--mem-per-cpu=128G" in argv
 
 
 def test_submit_command_can_pin_a_cluster():
@@ -127,11 +137,22 @@ def test_active_task_ids_across_clusters(monkeypatch):
 
 
 def test_gpu_request_is_generic():
-    args = CLUV["sbatch_args"]
-    assert str(args.get("gpus")) == "1"
-    assert "gres" not in args
+    assert "gres" not in CLUV["sbatch_args"]
     for name, cluster in CLUV.get("clusters", {}).items():
         assert "gres" not in cluster.get("sbatch_args", {}) or name == "mila", name
+
+
+def test_every_cluster_requests_one_gpu():
+    # No default GPU request, so a cluster without its own would run jobs on CPU.
+    assert "gpus" not in CLUV["sbatch_args"]
+    assert "mem-per-cpu" not in CLUV["sbatch_args"]
+    for name, cluster in CLUV["clusters"].items():
+        args = cluster.get("sbatch_args", {})
+        if name.startswith("trillium"):
+            assert args.get("gpus-per-node") == "1", name
+            assert not any(k.startswith("mem") or k == "gpus" for k in args), name
+        else:
+            assert args.get("gpus") == "1", name
 
 
 def test_run_sbatch_has_no_sbatch_directives():
