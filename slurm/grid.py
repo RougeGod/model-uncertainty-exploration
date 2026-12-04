@@ -112,7 +112,7 @@ def active_task_ids_for_experiment(
     # exactly one label), so the per-job-name sets are disjoint — the union can never
     # conflate one label's active task with another's.
     for name in job_names(exp):
-        active |= active_task_ids(name)
+        active |= active_task_ids("cluv-", name)
     return active
 
 
