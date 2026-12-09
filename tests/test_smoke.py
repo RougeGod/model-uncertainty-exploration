@@ -13,7 +13,7 @@ import pytest
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 import main
-from config import Args, BLRConfig, ENNConfig, PPOConfig, RNDConfig
+from config import Args, BLRConfig, ENNConfig, EpinetConfig, PPOConfig, RNDConfig
 from offline_data import AREA_INDEX
 from ppo import Transition
 
@@ -84,6 +84,15 @@ CASES = {
         predict_reward_terminated=True,
         ppo=TINY_PPO,
         model=dataclasses.replace(TINY_ENN, bootstrap="gaussian", bootstrap_noise=0.1),
+    ),
+    "enn-rff-prior-pendulum": Args(
+        env="Pendulum-v1",
+        max_steps=200,
+        ppo=TINY_PPO,
+        model=dataclasses.replace(
+            TINY_ENN,
+            epinet=EpinetConfig(prior_type="rff", rff_num_features=32),
+        ),
     ),
     "rnd-pendulum-2seeds": Args(
         env="Pendulum-v1",
