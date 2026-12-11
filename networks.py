@@ -281,9 +281,13 @@ class RFFPrior(nnx.Module):
         from models.features import RFFFeatures
 
         self.num_models = num_models
-        self.features = RFFFeatures(rngs.params(), in_features, hidden_features, length_scale)
+        self.features = RFFFeatures(
+            rngs.params(), in_features, hidden_features, length_scale
+        )
         # num_models fixed mappings from features to outputs
-        readout = jax.random.normal(rngs.params(), (num_models, hidden_features + 1, out_features))
+        readout = jax.random.normal(
+            rngs.params(), (num_models, hidden_features + 1, out_features)
+        )
         self.readout = nnx.Variable(readout / jnp.sqrt(2 * num_models))
 
     def __call__(self, x, z, rngs: nnx.Rngs | None = None):
