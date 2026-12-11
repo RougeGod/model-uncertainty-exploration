@@ -9,6 +9,8 @@ from flax import nnx
 from flax.nnx.nn.initializers import orthogonal
 from flax.nnx.nn.linear import default_kernel_init
 
+from models.features import RFFFeatures
+
 
 def effective_fan_in_init(n, fan_in):
     """First-layer init for a model input whose first ``n`` entries have ``fan_in``
@@ -260,6 +262,28 @@ class MLPEnsemble(nnx.Module):
         y = jax.vmap(forward, in_axes=(0, None))(states, x)
         return jnp.einsum("no,n->o", y, z)
 
+class RFFPrior(nnx.Module):
+    def __init__(
+        self,
+        num_models: int,
+        in_features: int,
+        hidden_features: int,
+        out_features: int,
+        rngs: nnx.Rngs,
+        length_scale: float = 1.0,
+    ):
+        self.num_models = num_models
+        self.features = RFFFeatures(rngs, in_features, hidden_features, length_scale)
+        #num_models fixed mappings from features to outputs
+        #z determines how they are weighted
+        self.readout = nnx.Variable(jax.random.normal(rngs.params(),
+                                                     (num_models, hidden_features + 1, out_features)))
+
+    @jax.jit(static_argnames=["self"])
+    def __call__(self, x, z, rngs: nnx.Rngs | None = None):
+        feat = self.features(x)
+        y = jnp.stack([feat @ self.readout[n] for n in range(self.num_models)]) #put features into RFF
+        return jnp.einsum("no,n->o", y, z) #prior functions, weighted by z
 
 class EpiNet(nnx.Module):
     def __init__(
