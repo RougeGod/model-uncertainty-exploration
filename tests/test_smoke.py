@@ -91,7 +91,7 @@ CASES = {
         ppo=TINY_PPO,
         model=dataclasses.replace(
             TINY_ENN,
-            epinet=EpinetConfig(prior_type="rff", rff_num_features=32),
+            epinet=EpinetConfig(prior_type="rff", prior_rff_num_features=32),
         ),
     ),
     "rnd-pendulum-2seeds": Args(

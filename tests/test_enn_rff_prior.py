@@ -12,7 +12,14 @@ IN, OUT, N = 4, 3, 8  # input dim, output dim, index_dim
 
 
 def _prior(num_features=64, length_scale=1.0, seed=0):
-    return RFFPrior(N, IN, OUT, num_features, length_scale, rngs=nnx.Rngs(seed))
+    return RFFPrior(
+        num_models=N,
+        in_features=IN,
+        hidden_features=num_features,
+        out_features=OUT,
+        rngs=nnx.Rngs(seed),
+        length_scale=length_scale,
+    )
 
 
 def _xz(seed=0):
@@ -33,9 +40,9 @@ def _enn(prior_type="rff", prior_scale=2.0):
         epinet_num_layers=1,
         epinet_activation="silu",
         prior_scale=prior_scale,
-        prior_type=prior_type,
-        rff_num_features=64,
-        rff_length_scale=1.0,
+        epinet_prior_type=prior_type,
+        epinet_rff_num_features=64,
+        epinet_rff_length_scale=1.0,
         rngs=nnx.Rngs(0),
     )
 
