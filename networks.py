@@ -303,7 +303,10 @@ class EpiNet(nnx.Module):
         out_features: int,
         index_dim: int,
         *,
+        prior_type: Literal["ensemble", "rff"] = "ensemble",
         prior_scale: float = 1.0,
+        rff_num_features: int = 128,
+        rff_length_scale: float = 1.0,
         first_kernel_init=None,
         num_layers: int = 1,
         activation: str = "tanh",
@@ -318,16 +321,30 @@ class EpiNet(nnx.Module):
             num_layers=num_layers,
             activation=activation,
         )
-        self.prior = MLPEnsemble(
-            num_models=index_dim,
-            in_features=in_features,
-            hidden_features=prior_hidden_features,
-            out_features=out_features,
-            rngs=rngs,
-            first_kernel_init=first_kernel_init,
-            num_layers=num_layers,
-            activation=activation,
-        )
+        if prior_type == "rff":
+            self.prior = RFFPrior(
+                num_models=index_dim,
+                in_features=in_features,
+                hidden_features=rff_num_features,
+                out_features=out_features,
+                length_scale=rff_length_scale,
+                rngs=rngs,
+            )
+        elif prior_type == "ensemble":
+            self.prior = MLPEnsemble(
+                num_models=index_dim,
+                in_features=in_features,
+                hidden_features=prior_hidden_features,
+                out_features=out_features,
+                rngs=rngs,
+                first_kernel_init=first_kernel_init,
+                num_layers=num_layers,
+                activation=activation,
+            )
+        else:
+            raise ValueError(
+                f"unknown epinet prior_type {prior_type!r}; expected 'ensemble' or 'rff'"
+            )
         self.prior_scale = prior_scale
 
     def __call__(self, phi, x, z, rngs: nnx.Rngs | None = None):
@@ -351,6 +368,9 @@ class ENN(nnx.Module):
         activation: str = "tanh",
         prior_scale: float = 1.0,
         first_kernel_init=None,
+        epinet_prior_type: Literal["ensemble", "rff"] = "ensemble",
+        epinet_rff_num_features: int = 128,
+        epinet_rff_length_scale: float = 1.0,
         epinet_num_layers: int = 1,
         epinet_activation: str = "tanh",
         rngs: nnx.Rngs,
@@ -377,6 +397,9 @@ class ENN(nnx.Module):
             num_layers=epinet_num_layers,
             activation=epinet_activation,
             rngs=rngs,
+            prior_type=epinet_prior_type,
+            rff_num_features=epinet_rff_num_features,
+            rff_length_scale=epinet_rff_length_scale,
         )
         self.index_dim = index_dim
 

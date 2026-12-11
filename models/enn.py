@@ -10,6 +10,9 @@ from jax.scipy.stats import norm
 from models.base import WorldModel, head_out_features, register_model
 from networks import ENN, effective_fan_in_init
 
+# Everything the optimizer updates: all Params except the epinet's fixed prior.
+TRAINABLE_PARAMS = nnx.All(nnx.Param, nnx.Not(nnx.PathContains("prior")))
+
 
 class ENNModel(WorldModel):
     """ENN-based dynamics model. Epistemic uncertainty via index-variable sampling.
@@ -364,6 +367,9 @@ def _make_batched_model(
             activation=model_config["ACTIVATION"],
             prior_scale=model_config["PRIOR_SCALE"],
             first_kernel_init=effective_fan_in_init(in_features, fan_in),
+            epinet_prior_type=epinet["prior_type"],
+            epinet_rff_num_features=epinet["prior_rff_num_features"],
+            epinet_rff_length_scale=epinet["prior_rff_length_scale"],
             epinet_num_layers=epinet["num_layers"],
             epinet_activation=epinet["activation"],
             rngs=rngs,
@@ -395,8 +401,7 @@ def _make_batched_model(
             tx = optax.inject_hyperparams(
                 lambda l2: optax.adamw(model_config["LR"], weight_decay=l2)
             )(l2=0.0)
-        not_prior_params = nnx.All(nnx.Param, nnx.Not(nnx.PathContains("prior")))
-        optimizer = nnx.Optimizer(model, tx, wrt=not_prior_params)
+        optimizer = nnx.Optimizer(model, tx, wrt=TRAINABLE_PARAMS)
         metrics = nnx.MultiMetric(
             loss=nnx.metrics.Average("loss"),
             delta_next_state_loss=nnx.metrics.Average("delta_next_state_loss"),

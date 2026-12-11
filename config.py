@@ -8,8 +8,11 @@ import tyro
 
 @dataclass(frozen=True)
 class EpinetConfig:
+    prior_type: Literal["ensemble", "rff"] = "ensemble"
+    prior_rff_num_features: int = 128
+    prior_rff_length_scale: float = 1.0
     learnable_hidden_dim: int | tuple[int, ...] = 15
-    prior_hidden_dim: int | tuple[int, ...] = 5
+    prior_hidden_dim: int | tuple[int, ...] = 5 #ensemble width
     index_dim: int | tuple[int, ...] = 8
     num_layers: int | tuple[int, ...] = 2
     activation: str = "silu"
