@@ -161,31 +161,54 @@ def _fake_run(stdout: str, calls: list):
     return run
 
 
-def test_active_task_ids_empty_when_queue_unreachable(monkeypatch):
-    def boom(cmd, **kwargs):
-        raise FileNotFoundError(cmd[0])
+# Captured from `cluv sh squeue --me -r -h -n ... -o %j,%i` with arrays pending on fir.
+CLUV_SH_STDOUT = """\
+[16:09:41] $ uvx --from=clustershell clush -S --hostfile                sh.py:76
+           /tmp/tmpfgh6_c2w.txt squeue --me -r -h -n                            
+           cluv-small_experiment-ln_off,cluv-small_experiment-ln_on -o          
+           %j,%i                                                                
+fir: cluv-small_experiment-ln_on,10625009_2
+fir: cluv-small_experiment-ln_on,10625009_3
+fir: cluv-small_experiment-ln_off,10625010_0
+vulcan: cluv-other_exp,555_7
+cluv-small_experiment-ln_off,10625010_1
+"""
 
-    monkeypatch.setattr(queue.subprocess, "run", boom)
-    assert queue.active_task_ids("classic_grid") == set()
 
-
-def test_active_task_ids_across_clusters(monkeypatch):
-    stdout = (
-        "vulcan: classic_grid 123_4\n"
-        "fir: classic_grid 999_4\n"  # same task racing on two clusters
-        "vulcan: other_exp 555_7\n"  # a different job name
-        "tamia: classic_grid 124_5\n"
-        "vulcan: classic_grid 130_[8-9]\n"  # never expected with -r; must not crash
-    )
+@pending("queue check parses cluv sh output")
+def test_active_task_ids_reads_every_cluster(monkeypatch):
     calls: list = []
-    monkeypatch.setattr(queue.subprocess, "run", _fake_run(stdout, calls))
+    monkeypatch.setattr(queue.subprocess, "run", _fake_run(CLUV_SH_STDOUT, calls))
 
-    assert queue.active_task_ids("classic_grid") == {4, 5}
-    cmd = calls[0]
+    names = {"cluv-small_experiment-ln_off", "cluv-small_experiment-ln_on"}
+    assert queue.active_task_ids(names) == {0, 1, 2, 3}
+    (cmd,) = calls
     assert cmd[:2] == ["cluv", "sh"]
-    # -r expands pending arrays to one line per task; without it, pending tasks show as
-    # 130_[8-9] and get resubmitted.
-    assert "-r" in " ".join(cmd[2:]).split()
+    # clush hands the arguments to the remote shell unquoted.
+    for arg in cmd[2:]:
+        assert not any(c in arg for c in " |;&<>"), arg
+
+
+@pending("queue check fails loudly")
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        FileNotFoundError("cluv"),
+        subprocess.CalledProcessError(1, "cluv", "", "squeue: error"),
+        subprocess.CompletedProcess(
+            "cluv", 0, "Not currently connected to any cluster. Use `cluv login`.\n", ""
+        ),
+    ],
+)
+def test_active_task_ids_fails_when_a_queue_is_unreadable(monkeypatch, outcome):
+    def run(cmd, **kwargs):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(queue.subprocess, "run", run)
+    with pytest.raises(queue.QueueCheckFailed):
+        queue.active_task_ids({"cluv-classic_grid"})
 
 
 # --------------------------------------------------------------------------- cluv config
