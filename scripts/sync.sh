@@ -12,16 +12,16 @@ EXPS=(
   classic_plan_every_cheap_model_long
 )
 
-
-
-if [ ! cluv sync ]; then #syncing failed
-    echo "cluv syncing failed. exiting sync"
-    exit 1
+if ! cluv sync; then
+  echo "cluv sync failed" >&2
+  exit 1
 fi
 
+# cluv sync fetches results here, not to runs/.
+RESULTS=$(uv run python -c "from slurm.grid import local_results_dir; print(local_results_dir())")
 ROOTS=()
 for exp in "${EXPS[@]}"; do
-  ROOTS+=("runs/${exp}")
+  ROOTS+=("${RESULTS}/${exp}")
 done
 mkdir -p runs/compare_plan_every
 
