@@ -93,8 +93,7 @@ ntasks = "1"
 cpus-per-task = "1"
 # The GPU and memory requests are per cluster (below), because Trillium rejects --gpus and any
 # memory request. Every cluster needs one: a cluster without a GPU request runs the job on CPU.
-output = "runs/slurm/%x_%A_%a.out"
-error = "runs/slurm/%x_%A_%a.err"
+# cluv sets --output to results_path/<cluster>_<array job id>/, and stderr goes there too.
 
 
 

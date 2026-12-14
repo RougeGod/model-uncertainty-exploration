@@ -219,11 +219,10 @@ def test_results_symlink_is_runs():
     assert CLUV["results_path"].endswith("model-uncertainty-exploration/runs")
 
 
-def test_slurm_log_paths_are_cluster_neutral():
+def test_cluv_owns_the_slurm_log_path():
+    # cluv always overrides --output; a separate --error would split the logs.
     for key in ("output", "error"):
-        path = CLUV["sbatch_args"][key]
-        assert not path.startswith("/"), path
-        assert path.startswith("runs/slurm/"), path
+        assert key not in CLUV["sbatch_args"], key
 
 
 def test_default_job_script_is_run_sbatch():

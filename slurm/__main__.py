@@ -111,8 +111,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
             f"/ {exp.mem_per_cpu or 'default'} memory per CPU each{label_note})"
         )
         print(f"Monitor: ssh {cluster} squeue --me -j {job_id}")
-        # cluv prefixes job names with "cluv-"; %x in the log path is the job name.
-        print(f"Logs:    runs/slurm/cluv-{name}_{job_id}_*.out on {cluster}")
+        print(f"Logs:    runs/{cluster}_{job_id}/slurm-{job_id}_*.out on {cluster}")
     return 0
 
 
