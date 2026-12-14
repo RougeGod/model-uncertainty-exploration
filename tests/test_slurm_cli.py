@@ -175,7 +175,6 @@ cluv-small_experiment-ln_off,10625010_1
 """
 
 
-@pending("queue check parses cluv sh output")
 def test_active_task_ids_reads_every_cluster(monkeypatch):
     calls: list = []
     monkeypatch.setattr(queue.subprocess, "run", _fake_run(CLUV_SH_STDOUT, calls))
@@ -189,7 +188,6 @@ def test_active_task_ids_reads_every_cluster(monkeypatch):
         assert not any(c in arg for c in " |;&<>"), arg
 
 
-@pending("queue check fails loudly")
 @pytest.mark.parametrize(
     "outcome",
     [

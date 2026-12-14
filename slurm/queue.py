@@ -1,47 +1,44 @@
 """SLURM queue helpers."""
 
+import re
 import subprocess
 
-
-# return the job name and array task ids of each running job,
-# or None if the job is non-array
-def _parse_squeue_array_line(line: str) -> tuple:
-    line = line.strip()
-    if not line or line == "N/A" or len(line.split(" ")) != 3:
-        return None, None
-    job_name = line.split(" ")[-2]
-    for sep in ("_", "."):
-        if sep in line:
-            suffix = line.rsplit(sep, 1)[-1]
-            if suffix.isdigit():
-                return job_name, int(suffix)
-    return None, None
+# One array task per line, as `[<cluster>: ]<job name>,<array job id>_<task id>`.
+# clush adds the cluster prefix; cluv also echoes its own command line, which never matches.
+_SQUEUE_TASK = re.compile(r"^(?:[\w.-]+: )?(?P<name>[^,\s]+),\d+_(?P<task>\d+)$")
 
 
-def active_task_ids(job_name: str) -> set[int]:
+class QueueCheckFailed(RuntimeError):
+    """A cluster's queue could not be read, so active tasks are unknown."""
+
+
+def active_task_ids(job_names: set[str]) -> set[int]:
+    """Array task ids of `job_names` queued or running on every cluster cluv is connected to."""
     cmd = [
         "cluv",
         "sh",
         "squeue",
-        "--me",  # display only jobs by my user
+        "--me",
+        "-r",  # one line per array task, so pending arrays aren't shown as 123_[0-9]
+        "-h",
         "-n",
-        job_name,  # display only jobs with specified name
-        "-r",  # display each job in an array
-        "-h",  # display data with no header
+        ",".join(sorted(job_names)),
         "-o",
-        "%j %i",  # format as `cluster: job_name jobid_arrayid`
-        # cluv will add the cluster name but isn't required to
+        "%j,%i",  # no spaces or shell metacharacters: clush passes it to the remote shell as is
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        return set()
+    except (FileNotFoundError, subprocess.CalledProcessError) as error:
+        detail = getattr(error, "stderr", "") or error
+        raise QueueCheckFailed(f"cluv sh squeue failed: {detail}") from error
+    if "Not currently connected" in result.stdout:
+        raise QueueCheckFailed(result.stdout.strip())
 
     active: set[int] = set()
     for line in result.stdout.splitlines():
-        name, task_id = _parse_squeue_array_line(line)
-        if task_id is not None and name == job_name:
-            active.add(task_id)
+        match = _SQUEUE_TASK.match(line.strip())
+        if match and match["name"] in job_names:
+            active.add(int(match["task"]))
     return active
 
 

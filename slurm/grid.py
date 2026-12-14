@@ -104,14 +104,8 @@ def job_names(exp: Experiment) -> set[str]:
 
 
 def active_task_ids_for_experiment(exp: Experiment) -> set[int]:
-    active: set[int] = set()
-    # Union the active task IDs across every label-derived job name. This is correct
-    # because task_ids are globally unique across label groups (each task_id maps to
-    # exactly one label), so the per-job-name sets are disjoint — the union can never
-    # conflate one label's active task with another's.
-    for name in job_names(exp):
-        active |= active_task_ids("cluv-" + name)
-    return active
+    # Task ids are unique across label groups, so one set covers every job name.
+    return active_task_ids({"cluv-" + name for name in job_names(exp)})
 
 
 def tasks_to_submit(

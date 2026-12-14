@@ -19,7 +19,7 @@ from slurm.grid import (
     job_name,
     tasks_to_submit,
 )
-from slurm.queue import array_spec
+from slurm.queue import QueueCheckFailed, array_spec
 
 
 def _submission_command(
@@ -62,9 +62,17 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         print(f"No .venv in {REPO_ROOT} — run cluv sync locally", file=sys.stderr)
         return 1
 
-    to_submit, complete, in_progress = tasks_to_submit(
-        exp, skip_active=not args.include_active
-    )
+    try:
+        to_submit, complete, in_progress = tasks_to_submit(
+            exp, skip_active=not args.include_active
+        )
+    except QueueCheckFailed as error:
+        print(
+            f"Can't tell which tasks are queued: {error}\n"
+            "Run `cluv login`, or pass --include-active to submit without checking.",
+            file=sys.stderr,
+        )
+        return 1
     by_label = _tasks_by_label(exp, to_submit)
 
     if args.dry_run:
