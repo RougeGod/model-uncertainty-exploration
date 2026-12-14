@@ -137,7 +137,6 @@ def _submit(
     return code, calls
 
 
-@pending("submit label groups one at a time")
 def test_submit_runs_one_cluv_submit_per_label_in_order(monkeypatch, tmp_path):
     code, calls = _submit(monkeypatch, tmp_path, [0, 0])
     assert code == 0
@@ -145,7 +144,6 @@ def test_submit_runs_one_cluv_submit_per_label_in_order(monkeypatch, tmp_path):
     assert arrays == ["--array=0,1", "--array=2,3"]
 
 
-@pending("submit label groups one at a time")
 def test_submit_stops_at_first_failed_cluv_submit(monkeypatch, tmp_path):
     code, calls = _submit(monkeypatch, tmp_path, [1, 0])
     assert code == 1

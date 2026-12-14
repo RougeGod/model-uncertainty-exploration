@@ -8,13 +8,9 @@ Accounts, GPUs and memory come from [tool.cluv] in pyproject.toml.
 """
 
 import argparse
-import os
-import signal
 import subprocess
 import sys
-import threading
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from slurm.experiments import EXPERIMENTS
 from slurm.grid import (
@@ -88,68 +84,35 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         print("Nothing to submit (all tasks complete or already queued/running).")
         return 0
 
-    # One `cluv submit` per label group, all started at once: each one blocks until its array
-    # starts running on some cluster. If one fails, the others almost certainly will too, so
-    # stop them all and exit.
-    procs: list[subprocess.Popen] = []
-    stopping = threading.Event()
-
-    def submit(label: str, task_ids: list[int]) -> tuple[int, str, str]:
-        if stopping.is_set():
-            return 1, "", "not started: another submission failed"
-        command = _submission_command(exp, label, task_ids, args.cluster)
-        # Own process group, so stopping it also stops cluv's children (e.g. ssh).
-        proc = subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+    # One `cluv submit` per label group, one at a time: each syncs the same checkout on the
+    # cluster first, and returns as soon as its array is queued.
+    for label, task_ids in sorted(by_label.items()):
+        name = job_name(exp, label)
+        result = subprocess.run(
+            _submission_command(exp, label, task_ids, args.cluster),
+            capture_output=True,
             text=True,
-            start_new_session=True,
+            check=False,
         )
-        procs.append(proc)
-        stdout, stderr = proc.communicate()
-        return proc.returncode, stdout, stderr
-
-    print(
-        f"Submitting {len(by_label)} array job(s); each returns once it starts running."
-    )
-    # run all of the `cluv submit`s in parallel
-    with ThreadPoolExecutor(max_workers=len(by_label)) as pool:
-        futures = {
-            pool.submit(submit, label, task_ids): (label, task_ids)
-            for label, task_ids in sorted(by_label.items())
-        }
-        for future in as_completed(futures):
-            label, task_ids = futures[future]
-            name = job_name(exp, label)
-            returncode, stdout, stderr = future.result()
-            # if cluv returns an error, kill all of the ongoing submissions
-            if returncode != 0:
-                stopping.set()
-                for proc in procs:
-                    if proc.poll() is None:
-                        os.killpg(proc.pid, signal.SIGTERM)
-                print(
-                    f"cluv submit failed for {name}; stopped the other submissions.\n"
-                    f"{stderr}{stdout}\n"
-                    "Arrays a stopped submission had already queued may still be "
-                    "queued: check `cluv status`.",
-                    file=sys.stderr,
-                )
-                return 1
-            # parse the jobID and cluster for monitoring and logs hints. Happens for each submitted job
-            # --parsable prints "<cluster>:<job_id>" for `first`, just "<job_id>" otherwise.
-            cluster, _, job_id = stdout.strip().rpartition(":")
-            cluster = cluster or args.cluster
-            label_note = f", label={label!r}" if label else ""
+        if result.returncode != 0:
             print(
-                f"Submitted {name} array job {job_id} "
-                f"({len(task_ids)} tasks, 1 full GPU on {cluster} x {exp.time_limit} "
-                f"/ {exp.mem_per_cpu or 'default'} memory per CPU each{label_note})"
+                f"cluv submit failed for {name}:\n{result.stderr}{result.stdout}\n"
+                f"sbatch errors are in ~/.cache/cluv/{REPO_ROOT.name}/submission_logs/",
+                file=sys.stderr,
             )
-            print(f"Monitor: ssh {cluster} squeue --me -j {job_id}")
-            # cluv prefixes job names with "cluv-"; %x in the log path is the job name.
-            print(f"Logs:    runs/slurm/cluv-{name}_{job_id}_*.out on {cluster}")
+            return 1
+        # --parsable prints "<cluster>:<job_id>" for `first`, just "<job_id>" otherwise.
+        cluster, _, job_id = result.stdout.strip().rpartition(":")
+        cluster = cluster or args.cluster
+        label_note = f", label={label!r}" if label else ""
+        print(
+            f"Submitted {name} array job {job_id} "
+            f"({len(task_ids)} tasks, 1 full GPU on {cluster} x {exp.time_limit} "
+            f"/ {exp.mem_per_cpu or 'default'} memory per CPU each{label_note})"
+        )
+        print(f"Monitor: ssh {cluster} squeue --me -j {job_id}")
+        # cluv prefixes job names with "cluv-"; %x in the log path is the job name.
+        print(f"Logs:    runs/slurm/cluv-{name}_{job_id}_*.out on {cluster}")
     return 0
 
 
