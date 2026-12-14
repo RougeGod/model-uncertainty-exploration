@@ -238,8 +238,9 @@ def sweep(
 
     Any argument can be a scalar (pinned) or a sequence (swept axis).
     Hyperparameter overrides use double-underscore notation for the dotted
-    field name, e.g. ``model__length_scale=(0.5, 1.0, 3.0)`` or
-    ``ppo__ent_coef=(0.0, 0.01)``.
+    field name, e.g. ``model__length_scale=(0.5, 1.0, 3.0)``,
+    ``ppo__ent_coef=(0.0, 0.01)`` or, for nested configs,
+    ``model__epinet__prior_type="rff"``.
     """
 
     def _axis(v: object) -> tuple:
@@ -256,7 +257,7 @@ def sweep(
         "label": _axis(label),
     }
 
-    ov_keys: list[str] = [k.replace("__", ".", 1) for k in override_axes]
+    ov_keys: list[str] = [k.replace("__", ".") for k in override_axes]
     ov_axes: list[tuple] = [_axis(v) for v in override_axes.values()]
 
     configs: list[RunConfig] = []
