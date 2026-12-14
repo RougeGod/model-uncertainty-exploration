@@ -39,6 +39,10 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-m 'not gpu'"
+filterwarnings = [
+    "error:.*\\.value.*is now deprecated:DeprecationWarning",
+    "error::DeprecationWarning:(agents|batching|compat|config|data|env_config|environments|evaluation|ground_truth|logger|main|model_env|models|networks|noisy_mountain_car|normalization|offline_data|plant_env|plotting|ppo|rnd|scripts|slurm|tests|validation|wrappers).*",
+]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "gpu: full-scale GPU golden test, run with -m gpu",
