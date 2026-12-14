@@ -224,38 +224,37 @@ def test_active_task_ids_fails_when_a_queue_is_unreadable(monkeypatch, outcome):
 # --------------------------------------------------------------------------- cluv config
 
 
-def test_gpu_request_is_generic():
-    assert "gres" not in CLUV["sbatch_args"]
-    for name, cluster in CLUV.get("clusters", {}).items():
-        assert "gres" not in cluster.get("sbatch_args", {}) or name == "mila", name
-
-
 def _allocations(cluster: dict) -> list[dict]:
     args = cluster.get("sbatch_args", {})
     return args if isinstance(args, list) else [args]
 
 
-# Clusters whose GPU request differs from `gpus = "1"`, from each cluster's sbatch rejection.
-GPU_REQUESTS = {
-    "fir": ("gpus", "h100:1"),  # needs a GPU model
-    "nibi": ("gpus", "h100:1"),  # needs a GPU model
-    "tamia": ("gpus-per-node", "h100:4"),  # H100s by whole node only
-    "trillium": ("gpus-per-node", "1"),
-    "trillium-gpu": ("gpus-per-node", "1"),
-}
+GPU_KEYS = ("gpus", "gpus-per-node", "gres")
 
 
-def test_every_allocation_requests_a_gpu():
+def test_every_allocation_requests_one_gpu_or_slice():
     # No default GPU request, so a cluster without its own would run jobs on CPU.
-    assert "gpus" not in CLUV["sbatch_args"]
-    assert "mem-per-cpu" not in CLUV["sbatch_args"]
+    for key in (*GPU_KEYS, "mem-per-cpu"):
+        assert key not in CLUV["sbatch_args"], key
     assert "rocky" in CLUV["clusters"]
     for name, cluster in CLUV["clusters"].items():
-        key, value = GPU_REQUESTS.get(name, ("gpus", "1"))
         for args in _allocations(cluster):
-            assert args.get(key) == value, name
+            (key,) = [k for k in GPU_KEYS if k in args]
+            if key == "gres":
+                # Shards share GPU memory, so JAX must not take the default 90% of it.
+                assert args["gres"].startswith("shard:"), name
+                assert (
+                    float(cluster["env"]["XLA_PYTHON_CLIENT_MEM_FRACTION"]) <= 0.25
+                ), name
+            if name in ("fir", "nibi"):
+                assert ":" in args["gpus"], f"{name} needs a GPU model"
+            if name == "tamia":
+                assert args == args | {"gpus-per-node": "h100:4"}, (
+                    "tamia allocates whole nodes"
+                )
             if name.startswith("trillium"):
-                assert not any(k.startswith("mem") or k == "gpus" for k in args), name
+                assert key == "gpus-per-node", name
+                assert not any(k.startswith("mem") for k in args), name
 
 
 def test_run_sbatch_has_no_sbatch_directives():
