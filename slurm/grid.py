@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -75,8 +76,10 @@ class Experiment:
         path.write_text(json.dumps(self.task_config(task_id), indent=2) + "\n")
         return path
 
-    def is_complete(self, task_id: int) -> bool:
-        return (self.log_dir(task_id) / "COMPLETE").is_file()
+    def is_complete(self, task_id: int, results_dir: Path) -> bool:
+        return (
+            results_dir / self.name / self.task_dir_name(task_id) / "COMPLETE"
+        ).is_file()
 
     def grid_line(self) -> str:
         envs = {cfg.env for cfg in self.configs}
@@ -108,18 +111,28 @@ def active_task_ids_for_experiment(exp: Experiment) -> set[int]:
     return active_task_ids({"cluv-" + name for name in job_names(exp)})
 
 
+def local_results_dir() -> Path:
+    """Where `cluv sync` puts results on this machine: results_path with [tool.cluv.local] env."""
+    from cluv.config import load_cluv_config
+
+    return Path(
+        os.path.expandvars(load_cluv_config(REPO_ROOT / "pyproject.toml").results_path)
+    )
+
+
 def tasks_to_submit(
     exp: Experiment,
     *,
     skip_active: bool = True,
 ) -> tuple[list[int], int, int]:
     active = active_task_ids_for_experiment(exp) if skip_active else set()
+    results_dir = local_results_dir()
     complete = 0
     in_progress = 0
     to_submit: list[int] = []
 
     for task_id in range(exp.num_tasks):
-        if exp.is_complete(task_id):
+        if exp.is_complete(task_id, results_dir):
             complete += 1
             continue
         if task_id in active:

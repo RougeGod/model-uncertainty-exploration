@@ -32,7 +32,6 @@ def test_log_dir_is_under_repo_runs(monkeypatch, tmp_path):
     assert exp.log_dir(3) == tmp_path / "runs" / "classic_grid" / "task_0003"
 
 
-@pending("completion read from cluv's local results dir")
 def test_completed_tasks_are_read_where_cluv_sync_fetches_them(monkeypatch, tmp_path):
     # cluv sync copies results_path to its local expansion, not to REPO_ROOT/runs.
     (tmp_path / "pyproject.toml").write_text(
