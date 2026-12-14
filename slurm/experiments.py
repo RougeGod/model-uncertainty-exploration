@@ -424,7 +424,7 @@ small_experiment = Experiment(
         ),
     ),
     num_seeds=3,
-    time_limit="1:00:00",
+    time_limit="0:15:00",
     mem_per_cpu="16G",
     description=(
         "launcher check; plan every step, 10 real steps, ENN 100 updates, "
