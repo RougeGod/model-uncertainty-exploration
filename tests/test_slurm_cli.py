@@ -239,6 +239,7 @@ def _allocations(cluster: dict) -> list[dict]:
 GPU_REQUESTS = {
     "fir": ("gpus", "h100:1"),  # needs a GPU model
     "nibi": ("gpus", "h100:1"),  # needs a GPU model
+    "tamia": ("gpus-per-node", "h100:4"),  # H100s by whole node only
     "trillium": ("gpus-per-node", "1"),
     "trillium-gpu": ("gpus-per-node", "1"),
 }

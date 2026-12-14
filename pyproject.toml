@@ -101,7 +101,8 @@ cpus-per-task = "1"
 ###  --------------   Clusters Config   --------------  ###
 
 [tool.cluv.clusters.tamia]
-sbatch_args = { account = "aip-amw8", gpus = "1", mem-per-cpu = "32G" }
+# tamia allocates H100s by whole node only. A task uses one of the 4 GPUs and bills for all 4.
+sbatch_args = { account = "aip-amw8", gpus-per-node = "h100:4", mem-per-cpu = "32G" }
 
 [tool.cluv.clusters.killarney]
 # Killarney refuses to run jobs whose submission directory is under /home
