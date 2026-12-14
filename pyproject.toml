@@ -131,7 +131,11 @@ sbatch_args = [
 
 [tool.cluv.clusters.nibi]
 env = { UV_OFFLINE = "0", WANDB_MODE = "online" }
-sbatch_args = { account = "def-amw8", gpus = "1", mem-per-cpu = "32G" }
+# nibi requires a GPU model: h100, a MIG slice, a100, a5000, t4, or mi300a (AMD, no CUDA).
+sbatch_args = [
+    { account = "def-amw8", gpus = "h100:1", mem-per-cpu = "32G" },
+    { account = "def-whitem", gpus = "h100:1", mem-per-cpu = "32G" },
+]
 
 [tool.cluv.clusters.trillium]
 #trillium should not be used for GPU jobs, request trillium-gpu instead

@@ -235,20 +235,26 @@ def _allocations(cluster: dict) -> list[dict]:
     return args if isinstance(args, list) else [args]
 
 
-def test_every_allocation_requests_one_gpu():
+# Clusters whose GPU request differs from `gpus = "1"`, from each cluster's sbatch rejection.
+GPU_REQUESTS = {
+    "fir": ("gpus", "h100:1"),  # needs a GPU model
+    "nibi": ("gpus", "h100:1"),  # needs a GPU model
+    "trillium": ("gpus-per-node", "1"),
+    "trillium-gpu": ("gpus-per-node", "1"),
+}
+
+
+def test_every_allocation_requests_a_gpu():
     # No default GPU request, so a cluster without its own would run jobs on CPU.
     assert "gpus" not in CLUV["sbatch_args"]
     assert "mem-per-cpu" not in CLUV["sbatch_args"]
     assert "rocky" in CLUV["clusters"]
     for name, cluster in CLUV["clusters"].items():
+        key, value = GPU_REQUESTS.get(name, ("gpus", "1"))
         for args in _allocations(cluster):
+            assert args.get(key) == value, name
             if name.startswith("trillium"):
-                assert args.get("gpus-per-node") == "1", name
                 assert not any(k.startswith("mem") or k == "gpus" for k in args), name
-            elif name == "fir":
-                assert args.get("gpus") == "h100:1", name
-            else:
-                assert args.get("gpus") == "1", name
 
 
 def test_run_sbatch_has_no_sbatch_directives():
