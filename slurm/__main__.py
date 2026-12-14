@@ -2,10 +2,9 @@
 
 Usage (from repo root):
   python -m slurm list
-  python -m slurm submit EXPERIMENT [--dry-run] [--include-active]
-  python -m slurm submit EXPERIMENT --account ACCT
+  python -m slurm submit EXPERIMENT [--dry-run] [--include-active] [--cluster CLUSTER]
 
-Set SLURM_ACCOUNT or pass --account for sbatch.
+Accounts, GPUs and memory come from [tool.cluv] in pyproject.toml.
 """
 
 import argparse
@@ -167,11 +166,6 @@ def main() -> int:
     submit.add_argument("experiment", choices=names)
     submit.add_argument("--dry-run", action="store_true")
     submit.add_argument("--include-active", action="store_true")
-    submit.add_argument(
-        "--account",
-        default=os.environ.get("SLURM_ACCOUNT"),
-        help="SLURM account (default: $SLURM_ACCOUNT)",
-    )
     submit.add_argument(
         "--cluster",
         default="first",
