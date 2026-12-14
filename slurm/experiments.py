@@ -393,7 +393,7 @@ classic_plan_every_cheap_model_long_variants = Experiment(
     ),
 )
 
-#test experiment for launcher equivalence
+# test experiment for launcher equivalence
 small_experiment = Experiment(
     name="small_experiment",
     configs=(
