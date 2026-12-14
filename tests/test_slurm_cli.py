@@ -32,13 +32,23 @@ def test_log_dir_is_under_repo_runs(monkeypatch, tmp_path):
     assert exp.log_dir(3) == tmp_path / "runs" / "classic_grid" / "task_0003"
 
 
-def test_completion_marker_read_from_log_dir(monkeypatch, tmp_path):
+@pending("completion read from cluv's local results dir")
+def test_completed_tasks_are_read_where_cluv_sync_fetches_them(monkeypatch, tmp_path):
+    # cluv sync copies results_path to its local expansion, not to REPO_ROOT/runs.
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.cluv]\nresults_path = "$SCRATCH/mue/runs"\n'
+        f'[tool.cluv.local]\nenv = {{ SCRATCH = "{tmp_path}/scratch" }}\n'
+    )
+    monkeypatch.setenv("SCRATCH", "/cluster/scratch")
     monkeypatch.setattr(grid, "REPO_ROOT", tmp_path)
-    exp = EXPERIMENTS["classic_grid"]
-    assert not exp.is_complete(0)
-    exp.log_dir(0).mkdir(parents=True)
-    (exp.log_dir(0) / "COMPLETE").touch()
-    assert exp.is_complete(0)
+    exp = EXPERIMENTS["small_experiment"]
+    fetched = tmp_path / "scratch" / "mue" / "runs" / exp.name
+    for task_id in (0, 2):
+        (fetched / exp.task_dir_name(task_id)).mkdir(parents=True)
+        (fetched / exp.task_dir_name(task_id) / "COMPLETE").touch()
+
+    to_submit, complete, _ = grid.tasks_to_submit(exp, skip_active=False)
+    assert (to_submit, complete) == ([1, 3], 2)
 
 
 @pytest.mark.parametrize("name", sorted(EXPERIMENTS))
