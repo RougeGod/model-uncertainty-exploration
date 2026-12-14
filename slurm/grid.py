@@ -107,7 +107,6 @@ def job_names(exp: Experiment) -> set[str]:
 
 
 def active_task_ids_for_experiment(exp: Experiment) -> set[int]:
-    # Task ids are unique across label groups, so one set covers every job name.
     return active_task_ids({"cluv-" + name for name in job_names(exp)})
 
 

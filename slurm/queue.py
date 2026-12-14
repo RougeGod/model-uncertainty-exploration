@@ -9,7 +9,7 @@ _SQUEUE_TASK = re.compile(r"^(?:[\w.-]+: )?(?P<name>[^,\s]+),\d+_(?P<task>\d+)$"
 
 
 class QueueCheckFailed(RuntimeError):
-    """A cluster's queue could not be read, so active tasks are unknown."""
+    pass
 
 
 def active_task_ids(job_names: set[str]) -> set[int]:

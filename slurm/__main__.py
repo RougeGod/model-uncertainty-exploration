@@ -4,7 +4,7 @@ Usage (from repo root):
   python -m slurm list
   python -m slurm submit EXPERIMENT [--dry-run] [--include-active] [--cluster CLUSTER]
 
-Accounts, GPUs and memory come from [tool.cluv] in pyproject.toml.
+Accounts and GPUs come from [tool.cluv] in pyproject.toml.
 """
 
 import argparse

@@ -17,7 +17,6 @@ if ! cluv sync; then
   exit 1
 fi
 
-# cluv sync fetches results here, not to runs/.
 RESULTS=$(uv run python -c "from slurm.grid import local_results_dir; print(local_results_dir())")
 ROOTS=()
 for exp in "${EXPS[@]}"; do

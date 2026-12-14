@@ -33,7 +33,6 @@ def test_log_dir_is_under_repo_runs(monkeypatch, tmp_path):
 
 
 def test_completed_tasks_are_read_where_cluv_sync_fetches_them(monkeypatch, tmp_path):
-    # cluv sync copies results_path to its local expansion, not to REPO_ROOT/runs.
     (tmp_path / "pyproject.toml").write_text(
         '[tool.cluv]\nresults_path = "$SCRATCH/mue/runs"\n'
         f'[tool.cluv.local]\nenv = {{ SCRATCH = "{tmp_path}/scratch" }}\n'
@@ -107,10 +106,6 @@ def test_submit_command_can_pin_a_cluster():
 def _submit(
     monkeypatch, tmp_path, exit_codes: list[int]
 ) -> tuple[int, list[list[str]]]:
-    """Run `submit` for small_experiment against a fake `cluv` on PATH.
-
-    The fake records each argv as one line and exits with the next code from exit_codes.
-    """
     import argparse
 
     from slurm import __main__ as cli
@@ -170,7 +165,8 @@ def _fake_run(stdout: str, calls: list):
     return run
 
 
-# Captured from `cluv sh squeue --me -r -h -n ... -o %j,%i` with arrays pending on fir.
+# `cluv sh squeue ... -o %j,%i` output from fir, plus a line from another job and one without
+# the cluster prefix, which cluv sh prints for the cluster it runs on.
 CLUV_SH_STDOUT = """\
 [16:09:41] $ uvx --from=clustershell clush -S --hostfile                sh.py:76
            /tmp/tmpfgh6_c2w.txt squeue --me -r -h -n                            
@@ -192,8 +188,15 @@ def test_active_task_ids_reads_every_cluster(monkeypatch):
     assert queue.active_task_ids(names) == {0, 1, 2, 3}
     (cmd,) = calls
     assert cmd[:2] == ["cluv", "sh"]
-    # clush hands the arguments to the remote shell unquoted.
-    for arg in cmd[2:]:
+
+
+def test_squeue_arguments_survive_clush_unquoted(monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(queue.subprocess, "run", _fake_run("", calls))
+    queue.active_task_ids(
+        {"cluv-small_experiment-ln_off", "cluv-small_experiment-ln_on"}
+    )
+    for arg in calls[0][2:]:
         assert not any(c in arg for c in " |;&<>"), arg
 
 
@@ -228,7 +231,6 @@ def test_gpu_request_is_generic():
 
 
 def _allocations(cluster: dict) -> list[dict]:
-    # A cluster lists one sbatch_args table per allocation; cluv submits to the earliest start.
     args = cluster.get("sbatch_args", {})
     return args if isinstance(args, list) else [args]
 
@@ -244,7 +246,6 @@ def test_every_allocation_requests_one_gpu():
                 assert args.get("gpus-per-node") == "1", name
                 assert not any(k.startswith("mem") or k == "gpus" for k in args), name
             elif name == "fir":
-                # fir rejects a GPU request without a model.
                 assert args.get("gpus") == "h100:1", name
             else:
                 assert args.get("gpus") == "1", name
@@ -260,7 +261,6 @@ def test_results_symlink_is_runs():
 
 
 def test_cluv_owns_the_slurm_log_path():
-    # cluv always overrides --output; a separate --error would split the logs.
     for key in ("output", "error"):
         assert key not in CLUV["sbatch_args"], key
 
