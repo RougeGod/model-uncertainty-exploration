@@ -174,6 +174,7 @@ def test_slurm_log_paths_are_cluster_neutral():
 def test_default_job_script_is_run_sbatch():
     assert CLUV["job_script_path"] == "slurm/run.sbatch"
 
+
 def test_project_dirs_name_this_project():
     for name, cluster in CLUV.get("clusters", {}).items():
         project_dir = cluster.get("project_dir", "")

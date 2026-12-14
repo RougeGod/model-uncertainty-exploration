@@ -28,10 +28,7 @@ from slurm.queue import array_spec
 
 
 def _submission_command(
-    exp: Experiment,
-    label: str,
-    to_submit: list[int],
-    cluster: str = "first"
+    exp: Experiment, label: str, to_submit: list[int], cluster: str = "first"
 ) -> list[str]:
     name = job_name(exp, label)
     args = [
@@ -44,7 +41,7 @@ def _submission_command(
         f"--array={array_spec(to_submit)}",
         "--parsable",
         "--no-fetch-results",
-        "--", #separate sbatch args from experiment args
+        "--",  # separate sbatch args from experiment args
         exp.name,
     ]
     return args
@@ -67,9 +64,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
     exp = experiments[args.experiment]
 
     if not (REPO_ROOT / ".venv").is_dir():
-        print(
-            f"No .venv in {REPO_ROOT} — run cluv sync locally", file=sys.stderr
-        )
+        print(f"No .venv in {REPO_ROOT} — run cluv sync locally", file=sys.stderr)
         return 1
 
     to_submit, complete, in_progress = tasks_to_submit(
@@ -116,8 +111,10 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         stdout, stderr = proc.communicate()
         return proc.returncode, stdout, stderr
 
-    print(f"Submitting {len(by_label)} array job(s); each returns once it starts running.")
-    #run all of the `cluv submit`s in parallel
+    print(
+        f"Submitting {len(by_label)} array job(s); each returns once it starts running."
+    )
+    # run all of the `cluv submit`s in parallel
     with ThreadPoolExecutor(max_workers=len(by_label)) as pool:
         futures = {
             pool.submit(submit, label, task_ids): (label, task_ids)
@@ -127,7 +124,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
             label, task_ids = futures[future]
             name = job_name(exp, label)
             returncode, stdout, stderr = future.result()
-            #if cluv returns an error, kill all of the ongoing submissions
+            # if cluv returns an error, kill all of the ongoing submissions
             if returncode != 0:
                 stopping.set()
                 for proc in procs:
@@ -141,7 +138,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
                     file=sys.stderr,
                 )
                 return 1
-            #parse the jobID and cluster for monitoring and logs hints. Happens for each submitted job
+            # parse the jobID and cluster for monitoring and logs hints. Happens for each submitted job
             # --parsable prints "<cluster>:<job_id>" for `first`, just "<job_id>" otherwise.
             cluster, _, job_id = stdout.strip().rpartition(":")
             cluster = cluster or args.cluster
@@ -176,9 +173,10 @@ def main() -> int:
         help="SLURM account (default: $SLURM_ACCOUNT)",
     )
     submit.add_argument(
-        "--cluster", default="first",
-        help="cluster to submit experiments to (default: first)"
-        )
+        "--cluster",
+        default="first",
+        help="cluster to submit experiments to (default: first)",
+    )
     submit.set_defaults(func=lambda args: _cmd_submit(args, EXPERIMENTS))
 
     args = parser.parse_args()

@@ -103,9 +103,7 @@ def job_names(exp: Experiment) -> set[str]:
     return {job_name(exp, cfg.label) for cfg in exp.configs}
 
 
-def active_task_ids_for_experiment(
-    exp: Experiment
-) -> set[int]:
+def active_task_ids_for_experiment(exp: Experiment) -> set[int]:
     active: set[int] = set()
     # Union the active task IDs across every label-derived job name. This is correct
     # because task_ids are globally unique across label groups (each task_id maps to
