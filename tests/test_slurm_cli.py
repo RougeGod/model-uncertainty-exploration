@@ -233,7 +233,6 @@ def _allocations(cluster: dict) -> list[dict]:
     return args if isinstance(args, list) else [args]
 
 
-@pending("fir needs a GPU model, rocky is configured")
 def test_every_allocation_requests_one_gpu():
     # No default GPU request, so a cluster without its own would run jobs on CPU.
     assert "gpus" not in CLUV["sbatch_args"]
