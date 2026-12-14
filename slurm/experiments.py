@@ -72,6 +72,37 @@ blr_enn = Experiment(
     description="blr vs enn vs blr_rff; explore-only (alpha=0 beta=1) eig bonus, sample mode",
 )
 
+_PRIOR_SCALES = (
+    (0.3, "0p3"),
+    (1.0, "1"),
+    (3.0, "3"),
+)
+
+# One label per (prior type, scale): plot_learning_curves groups curves by label.
+enn_prior_comparison = Experiment(
+    name="enn_prior_comparison",
+    configs=tuple(
+        cfg
+        for prior_type in ("ensemble", "rff")
+        for scale, scale_tag in _PRIOR_SCALES
+        for cfg in sweep(
+            env=CLASSIC_ENVS,
+            alpha=0.0,
+            beta=1.0,
+            mode="sample",
+            bonus="eig",
+            model="enn",
+            label=f"enn_{prior_type}_ps_{scale_tag}",
+            model__epinet__prior_type=prior_type,
+            model__prior_scale=scale,
+        )
+    ),
+    description=(
+        "enn with RFF prior vs ensemble prior x prior_scale {0.3, 1, 3}; "
+        "explore-only (alpha=0 beta=1) eig bonus, sample mode"
+    ),
+)
+
 classic_ln = Experiment(
     name="classic_ln",
     configs=(
@@ -439,6 +470,7 @@ EXPERIMENTS: dict[str, Experiment] = {
         eig_a0b1,
         oracle_eig,
         blr_enn,
+        enn_prior_comparison,
         classic_ln,
         classic_plan_every,
         classic_plan_every_fast,
