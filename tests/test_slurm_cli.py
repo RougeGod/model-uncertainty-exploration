@@ -95,6 +95,63 @@ def test_submit_command_can_pin_a_cluster():
     assert argv[:3] == ["cluv", "submit", "vulcan"]
 
 
+def _submit(
+    monkeypatch, tmp_path, exit_codes: list[int]
+) -> tuple[int, list[list[str]]]:
+    """Run `submit` for small_experiment against a fake `cluv` on PATH.
+
+    The fake records each argv as one line and exits with the next code from exit_codes.
+    """
+    import argparse
+
+    from slurm import __main__ as cli
+
+    log = tmp_path / "calls"
+    codes = tmp_path / "codes"
+    codes.write_text("\n".join(map(str, exit_codes)) + "\n")
+    fake = tmp_path / "bin" / "cluv"
+    fake.parent.mkdir()
+    fake.write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> {log}\n'
+        f"code=$(head -n1 {codes}); sed -i 1d {codes}\n"
+        'echo 1234; exit "$code"\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(
+        cli,
+        "tasks_to_submit",
+        lambda exp, skip_active: (list(range(exp.num_tasks)), 0, 0),
+    )
+    args = argparse.Namespace(
+        experiment="small_experiment",
+        include_active=False,
+        dry_run=False,
+        cluster="vulcan",
+    )
+    code = cli._cmd_submit(args, EXPERIMENTS)
+    calls = (
+        [line.split() for line in log.read_text().splitlines()] if log.exists() else []
+    )
+    return code, calls
+
+
+@pending("submit label groups one at a time")
+def test_submit_runs_one_cluv_submit_per_label_in_order(monkeypatch, tmp_path):
+    code, calls = _submit(monkeypatch, tmp_path, [0, 0])
+    assert code == 0
+    arrays = [next(a for a in call if a.startswith("--array=")) for call in calls]
+    assert arrays == ["--array=0,1", "--array=2,3"]
+
+
+@pending("submit label groups one at a time")
+def test_submit_stops_at_first_failed_cluv_submit(monkeypatch, tmp_path):
+    code, calls = _submit(monkeypatch, tmp_path, [1, 0])
+    assert code == 1
+    assert len(calls) == 1
+
+
 # --------------------------------------------------------------------------- queue detection
 
 
