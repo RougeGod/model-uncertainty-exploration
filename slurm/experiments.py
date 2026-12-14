@@ -103,6 +103,40 @@ enn_prior_comparison = Experiment(
     ),
 )
 
+_RFF_PRIOR_SCALES = (
+    (0.01, "0p01"),
+    (0.05, "0p05"),
+    (0.1, "0p1"),
+    (0.3, "0p3"),
+    (0.7, "0p7"),
+    (1.0, "1"),
+)
+
+# Finer prior_scale sweep for the RFF prior, at and below the scales of
+# enn_prior_comparison (where 3.0 was worst). One label per scale for plotting.
+enn_rff_prior_scale = Experiment(
+    name="enn_rff_prior_scale",
+    configs=tuple(
+        cfg
+        for scale, scale_tag in _RFF_PRIOR_SCALES
+        for cfg in sweep(
+            env=CLASSIC_ENVS,
+            alpha=0.0,
+            beta=1.0,
+            mode="sample",
+            bonus="eig",
+            model="enn",
+            label=f"enn_rff_ps_{scale_tag}",
+            model__epinet__prior_type="rff",
+            model__prior_scale=scale,
+        )
+    ),
+    description=(
+        "enn with RFF prior x prior_scale {0.01, 0.05, 0.1, 0.3, 0.7, 1}; "
+        "explore-only (alpha=0 beta=1) eig bonus, sample mode"
+    ),
+)
+
 classic_ln = Experiment(
     name="classic_ln",
     configs=(
@@ -471,6 +505,7 @@ EXPERIMENTS: dict[str, Experiment] = {
         oracle_eig,
         blr_enn,
         enn_prior_comparison,
+        enn_rff_prior_scale,
         classic_ln,
         classic_plan_every,
         classic_plan_every_fast,
