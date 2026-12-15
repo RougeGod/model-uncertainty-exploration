@@ -38,6 +38,7 @@ def _submission_command(
         f"--time={exp.time_limit}",
         f"--cpus-per-task={-(-exp.memory_gb // MEM_PER_CPU_GB)}",
         f"--array={array_spec(to_submit)}",
+        f"--vram={exp.vram_gb}GB",
         "--parsable",
         "--no-fetch-results",
         "--",
@@ -118,7 +119,7 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         print(
             f"Submitted {name} array job {job_id} "
             f"({len(task_ids)} tasks on {cluster}, {exp.time_limit} "
-            f"and {exp.memory_gb} GB each{label_note})"
+            f"{exp.memory_gb} GB and {exp.vram_gb} GB of VRAM each{label_note})"
         )
         print(f"Monitor: ssh {cluster} squeue --me -j {job_id}")
         print(f"Logs:    runs/{cluster}_{job_id}/slurm-{job_id}_*.out on {cluster}")

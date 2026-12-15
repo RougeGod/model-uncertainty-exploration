@@ -84,17 +84,15 @@ def test_submit_command_uses_cluv():
     assert all(f.startswith("--") for f in flags), flags
     assert f"--job-name={grid.job_name(exp, label)}" in flags
     assert f"--time={exp.time_limit}" in flags
-    # classic_grid uses each cluster's default memory, so no CLI memory request.
     assert not any(f.startswith("--mem") for f in flags)
     assert "--array=0,3,7" in flags
     assert "--parsable" in flags
     assert "--no-fetch-results" in flags
     # Accounts, GPUs and the environment come from [tool.cluv] config, not the CLI.
-    for banned in ("--account", "--export", "--gres", "--gpus", "--vram"):
+    for banned in ("--account", "--export", "--gres", "--gpus"):
         assert not any(f.startswith(banned) for f in flags), banned
 
 
-@pending("cluv --vram")
 def test_submit_command_lets_cluv_pick_gpus_by_vram():
     from slurm.__main__ import _submission_command
 
@@ -106,7 +104,6 @@ def test_submit_command_lets_cluv_pick_gpus_by_vram():
     )
 
 
-@pending("cluv --vram")
 def test_config_names_no_mig_slices():
     for name, cluster in CLUV["clusters"].items():
         for args in _allocations(cluster):
@@ -297,11 +294,6 @@ def test_every_allocation_requests_one_gpu_or_slice():
             assert len(keys) == 1, f"{name}: no GPU request runs the job on CPU"
             (key,) = keys
             assert "mi300a" not in args[key], f"{name}: mi300a is AMD; JAX needs CUDA"
-            if key == "gres":
-                assert args["gres"].startswith("shard:"), name
-                assert (
-                    float(cluster["env"]["XLA_PYTHON_CLIENT_MEM_FRACTION"]) <= 0.25
-                ), f"{name}: shards share GPU memory; JAX takes 90% by default"
             if name in ("fir", "nibi"):
                 assert ":" in args["gpus"], f"{name} needs a GPU model"
             if name == "tamia":

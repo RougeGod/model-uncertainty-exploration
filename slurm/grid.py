@@ -43,6 +43,7 @@ class Experiment:
     description: str = ""
     time_limit: str = "3:00:00"
     memory_gb: int = 32
+    vram_gb: int = 10
 
     @property
     def num_tasks(self) -> int:

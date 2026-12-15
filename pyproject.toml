@@ -86,49 +86,24 @@ sbatch_args = { account = "aip-amw8", gpus = "1", mem-per-cpu = "32G" }
 sbatch_args = { account = "aip-amw8", gpus = "1", mem-per-cpu = "32G" }
 
 [tool.cluv.clusters.vulcan]
-# The shard cap also limits full-GPU jobs here to 20% of an L40S.
-env = { XLA_PYTHON_CLIENT_MEM_FRACTION = "0.2" }
-sbatch_args = [
-    { account = "aip-amw8", gpus = "1", mem-per-cpu = "32G" },
-    { account = "aip-amw8", gres = "shard:l40s:1", mem-per-cpu = "32G" },
-]
+sbatch_args = { account = "aip-amw8", gpus = "1", mem-per-cpu = "32G" }
 
 [tool.cluv.clusters.rorqual]
-sbatch_args = [
-    { account = "def-amw8", gpus = "1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_1g.10gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_2g.20gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_3g.40gb:1", mem-per-cpu = "32G" },
-]
+sbatch_args = { account = "def-amw8", gpus = "1", mem-per-cpu = "32G" }
 
 [tool.cluv.clusters.fir]
 env = { UV_OFFLINE = "0", WANDB_MODE = "online" }
 sbatch_args = [
     { account = "rrg-whitem", gpus = "h100:1", mem-per-cpu = "32G" },
-    { account = "rrg-whitem", gpus = "nvidia_h100_80gb_hbm3_1g.10gb:1", mem-per-cpu = "32G" },
-    { account = "rrg-whitem", gpus = "nvidia_h100_80gb_hbm3_2g.20gb:1", mem-per-cpu = "32G" },
-    { account = "rrg-whitem", gpus = "nvidia_h100_80gb_hbm3_3g.40gb:1", mem-per-cpu = "32G" },
     { account = "def-whitem", gpus = "h100:1", mem-per-cpu = "32G" },
-    { account = "def-whitem", gpus = "nvidia_h100_80gb_hbm3_1g.10gb:1", mem-per-cpu = "32G" },
-    { account = "def-whitem", gpus = "nvidia_h100_80gb_hbm3_2g.20gb:1", mem-per-cpu = "32G" },
-    { account = "def-whitem", gpus = "nvidia_h100_80gb_hbm3_3g.40gb:1", mem-per-cpu = "32G" },
     { account = "def-amw8", gpus = "h100:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_1g.10gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_2g.20gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_3g.40gb:1", mem-per-cpu = "32G" },
 ]
 
 [tool.cluv.clusters.nibi]
 env = { UV_OFFLINE = "0", WANDB_MODE = "online" }
 sbatch_args = [
     { account = "def-amw8", gpus = "h100:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_1g.10gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_2g.20gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "nvidia_h100_80gb_hbm3_3g.40gb:1", mem-per-cpu = "32G" },
     { account = "def-whitem", gpus = "h100:1", mem-per-cpu = "32G" },
-    { account = "def-whitem", gpus = "nvidia_h100_80gb_hbm3_1g.10gb:1", mem-per-cpu = "32G" },
-    { account = "def-whitem", gpus = "nvidia_h100_80gb_hbm3_2g.20gb:1", mem-per-cpu = "32G" },
-    { account = "def-whitem", gpus = "nvidia_h100_80gb_hbm3_3g.40gb:1", mem-per-cpu = "32G" },
 ]
 
 [tool.cluv.clusters.trillium]
@@ -142,10 +117,4 @@ sbatch_args = { account = "def-amw8", gpus-per-node = "1" }
 project_dir = "$SCRATCH/repos/model-uncertainty-exploration"
 
 [tool.cluv.clusters.narval]
-# a100_1g.5gb is left out: 5 GB is below the other slices' 10 GB.
-sbatch_args = [
-    { account = "def-amw8", gpus = "1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "a100_2g.10gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "a100_3g.20gb:1", mem-per-cpu = "32G" },
-    { account = "def-amw8", gpus = "a100_4g.20gb:1", mem-per-cpu = "32G" },
-]
+sbatch_args = { account = "def-amw8", gpus = "1", mem-per-cpu = "32G" }
