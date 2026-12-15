@@ -94,6 +94,26 @@ def test_submit_command_uses_cluv():
         assert not any(f.startswith(banned) for f in flags), banned
 
 
+@pending("cluv --vram")
+def test_submit_command_lets_cluv_pick_gpus_by_vram():
+    from slurm.__main__ import _submission_command
+
+    exp = EXPERIMENTS["small_experiment"]
+    argv = _submission_command(exp, exp.configs[0].label, [0], cluster="first")
+    assert f"--vram={exp.vram_gb}GB" in argv
+    assert argv.index("--vram=10GB") < argv.index("--"), (
+        "a cluv flag, not a job argument"
+    )
+
+
+@pending("cluv --vram")
+def test_config_names_no_mig_slices():
+    for name, cluster in CLUV["clusters"].items():
+        for args in _allocations(cluster):
+            for key in GPU_KEYS:
+                assert "g." not in args.get(key, ""), f"{name}: --vram picks slices"
+
+
 def test_submit_command_asks_for_memory_as_cpus():
     from slurm.__main__ import _submission_command
 
