@@ -1,9 +1,11 @@
-"""Verification tests for the cluv-based launcher (slurm/ package, run.sbatch, cluv config)."""
+"""Tests for the cluv launcher: what `python -m slurm submit` sends to cluv, how it reads
+queues and results, the [tool.cluv] config, and the run.sbatch job script."""
 
 import os
 import shutil
 import stat
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -14,13 +16,168 @@ from slurm.experiments import EXPERIMENTS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUN_SBATCH = REPO_ROOT / "slurm" / "run.sbatch"
+CLUV = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["cluv"]
+GPU_KEYS = ("gpus", "gpus-per-node", "gres")
 
-with open(REPO_ROOT / "pyproject.toml", "rb") as _f:
-    CLUV = tomllib.load(_f)["tool"]["cluv"]
+
+def _allocations(cluster: dict) -> list[dict]:
+    args = cluster.get("sbatch_args", {})
+    return args if isinstance(args, list) else [args]
 
 
-def pending(step: str):
-    return pytest.mark.xfail(strict=True, reason=f"plan step not done yet: {step}")
+def _executable(path: Path, body: str) -> None:
+    path.write_text(body)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+# --------------------------------------------------------------- what submit sends to cluv
+
+
+@pytest.fixture
+def submit(monkeypatch, tmp_path):
+    """Run `python -m slurm submit ...` against a fake `cluv` on PATH.
+
+    Returns `submit(*cli_args, exit_codes=())` -> (exit code, argv of each cluv call). The fake
+    exits with the next of `exit_codes` (0 once they run out) and fails if two calls overlap.
+    """
+    from slurm import __main__ as cli
+
+    calls, codes, lock = tmp_path / "calls", tmp_path / "codes", tmp_path / "lock"
+    (tmp_path / "bin").mkdir()
+    _executable(
+        tmp_path / "bin" / "cluv",
+        "#!/bin/bash\n"
+        f"mkdir {lock} 2>/dev/null || exit 9\n"
+        f"trap 'rmdir {lock}' EXIT\n"
+        f'echo "$*" >> {calls}\n'
+        f"code=$(head -n1 {codes}); sed -i 1d {codes}\n"
+        'sleep 0.1; echo 1234; exit "${code:-0}"\n',
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(
+        cli,
+        "tasks_to_submit",
+        lambda exp, skip_active: (list(range(exp.num_tasks)), 0, 0),
+    )
+
+    def run(*cli_args: str, exit_codes=()) -> tuple[int, list[list[str]]]:
+        codes.write_text("".join(f"{c}\n" for c in exit_codes))
+        monkeypatch.setattr(sys, "argv", ["slurm", "submit", *cli_args])
+        code = cli.main()
+        lines = calls.read_text().splitlines() if calls.exists() else []
+        return code, [line.split() for line in lines]
+
+    return run
+
+
+def test_submits_one_array_per_label_in_order_never_overlapping(submit):
+    code, calls = submit("small_experiment")
+    assert code == 0, (
+        "concurrent cluv submits race on git fetch in the cluster checkout"
+    )
+    arrays = [next(a for a in call if a.startswith("--array=")) for call in calls]
+    assert arrays == ["--array=0,1", "--array=2,3"]
+
+
+def test_submit_stops_at_first_failed_cluv_submit(submit):
+    code, calls = submit("small_experiment", exit_codes=[1, 0])
+    assert (code, len(calls)) == (1, 1)
+
+
+def test_submit_command(submit):
+    exp = EXPERIMENTS["small_experiment"]
+    _, (argv, _) = submit(exp.name)
+
+    assert argv[:2] == ["submit", "first"]
+    assert argv[-2:] == ["--", exp.name], "run.sbatch reads the experiment from $1"
+    flags = argv[2:-2]
+    assert all(f.startswith("--") for f in flags), "cluv uses job_script_path"
+    for flag in (
+        f"--job-name={grid.job_name(exp, exp.configs[0].label)}",
+        f"--time={exp.time_limit}",
+        f"--vram={exp.vram_gb}GB",
+        "--cpus-per-task=1",
+        "--parsable",
+        "--no-fetch-results",
+    ):
+        assert flag in flags
+    for banned in ("--account", "--export", "--gres", "--gpus", "--mem"):
+        assert not any(f.startswith(banned) for f in flags), (
+            f"{banned} comes from [tool.cluv]; trillium rejects --gpus and --mem"
+        )
+
+
+def test_submit_asks_for_memory_as_cpus(submit):
+    _, calls = submit("classic_plan_every_cheap_model_long")
+    assert "--cpus-per-task=4" in calls[0], "128 GB at 32G per CPU"
+
+
+def test_submit_can_pin_a_cluster(submit):
+    _, calls = submit("small_experiment", "--cluster", "vulcan")
+    assert calls[0][:2] == ["submit", "vulcan"]
+
+
+# --------------------------------------------------------------------------- queue detection
+
+
+def _fake_run(stdout: str, calls: list):
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    return run
+
+
+# `cluv sh squeue ... -o %j,%i` output from fir, plus a line from another job and one without
+# the cluster prefix, which cluv sh prints for the cluster it runs on.
+CLUV_SH_STDOUT = """\
+[16:09:41] $ uvx --from=clustershell clush -S --hostfile                sh.py:76
+           /tmp/tmpfgh6_c2w.txt squeue --me -r -h -n
+           cluv-small_experiment-ln_off,cluv-small_experiment-ln_on -o
+           %j,%i
+fir: cluv-small_experiment-ln_on,10625009_2
+fir: cluv-small_experiment-ln_on,10625009_3
+fir: cluv-small_experiment-ln_off,10625010_0
+vulcan: cluv-other_exp,555_7
+cluv-small_experiment-ln_off,10625010_1
+"""
+JOB_NAMES = {"cluv-small_experiment-ln_off", "cluv-small_experiment-ln_on"}
+
+
+def test_active_task_ids_reads_every_cluster(monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(queue.subprocess, "run", _fake_run(CLUV_SH_STDOUT, calls))
+    assert queue.active_task_ids(JOB_NAMES) == {0, 1, 2, 3}
+    assert calls[0][:2] == ["cluv", "sh"]
+
+
+def test_squeue_arguments_survive_clush_unquoted(monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(queue.subprocess, "run", _fake_run("", calls))
+    queue.active_task_ids(JOB_NAMES)
+    for arg in calls[0][2:]:
+        assert not any(c in arg for c in " |;&<>"), f"clush passes {arg!r} unquoted"
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        FileNotFoundError("cluv"),
+        subprocess.CalledProcessError(1, "cluv", "", "squeue: error"),
+        subprocess.CompletedProcess(
+            "cluv", 0, "Not currently connected to any cluster. Use `cluv login`.\n", ""
+        ),
+    ],
+)
+def test_active_task_ids_fails_when_a_queue_is_unreadable(monkeypatch, outcome):
+    def run(cmd, **kwargs):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(queue.subprocess, "run", run)
+    with pytest.raises(queue.QueueCheckFailed):
+        queue.active_task_ids(JOB_NAMES)
 
 
 # --------------------------------------------------------------------------- results layout
@@ -50,11 +207,9 @@ def test_completed_tasks_are_read_where_cluv_sync_fetches_them(monkeypatch, tmp_
 
 
 def test_local_results_land_in_the_main_checkout(monkeypatch):
-    from slurm.grid import local_results_dir
-
     monkeypatch.setenv("PWD", str(REPO_ROOT))
     main_checkout = REPO_ROOT.parent / "model-uncertainty-exploration"
-    assert local_results_dir().resolve() == main_checkout / "runs"
+    assert grid.local_results_dir().resolve() == main_checkout / "runs"
 
 
 @pytest.mark.parametrize("name", sorted(EXPERIMENTS))
@@ -66,60 +221,30 @@ def test_every_task_builds_main_argv(name):
         assert argv[argv.index("--log-dir") + 1] == str(exp.log_dir(task_id))
 
 
-# --------------------------------------------------------------------------- submit command
+# --------------------------------------------------------------------------- cluv config
 
 
-def test_submit_command_uses_cluv():
-    from slurm.__main__ import _submission_command
-
-    exp = EXPERIMENTS["classic_grid"]
-    label = exp.configs[0].label
-    argv = _submission_command(exp, label, [0, 3, 7], cluster="first")
-
-    assert argv[:3] == ["cluv", "submit", "first"]
-    # run.sbatch reads the experiment name from its first argument.
-    assert argv[-2:] == ["--", exp.name]
-    flags = argv[3:-2]
-    # No positional job script: cluv uses [tool.cluv] job_script_path.
-    assert all(f.startswith("--") for f in flags), flags
-    assert f"--job-name={grid.job_name(exp, label)}" in flags
-    assert f"--time={exp.time_limit}" in flags
-    assert not any(f.startswith("--mem") for f in flags)
-    assert "--array=0,3,7" in flags
-    assert "--parsable" in flags
-    assert "--no-fetch-results" in flags
-    # Accounts, GPUs and the environment come from [tool.cluv] config, not the CLI.
-    for banned in ("--account", "--export", "--gres", "--gpus"):
-        assert not any(f.startswith(banned) for f in flags), banned
-
-
-def test_submit_command_lets_cluv_pick_gpus_by_vram():
-    from slurm.__main__ import _submission_command
-
-    exp = EXPERIMENTS["small_experiment"]
-    argv = _submission_command(exp, exp.configs[0].label, [0], cluster="first")
-    assert f"--vram={exp.vram_gb}GB" in argv
-    assert argv.index("--vram=10GB") < argv.index("--"), (
-        "a cluv flag, not a job argument"
-    )
-
-
-def test_config_names_no_mig_slices():
+def test_every_allocation_requests_one_gpu():
+    for key in (*GPU_KEYS, "mem-per-cpu"):
+        assert key not in CLUV["sbatch_args"], (
+            f"{key} belongs per cluster: trillium rejects --gpus and memory requests"
+        )
     for name, cluster in CLUV["clusters"].items():
         for args in _allocations(cluster):
-            for key in GPU_KEYS:
-                assert "g." not in args.get(key, ""), f"{name}: --vram picks slices"
-
-
-def test_submit_command_asks_for_memory_as_cpus():
-    from slurm.__main__ import _submission_command
-
-    exp = EXPERIMENTS["classic_plan_every_cheap_model_long"]
-    argv = _submission_command(exp, exp.configs[0].label, [0], cluster="first")
-    assert "--cpus-per-task=4" in argv, "128 GB at 32G per CPU"
-    assert not any(a.startswith("--mem") for a in argv), (
-        "trillium rejects memory requests"
-    )
+            keys = [k for k in GPU_KEYS if k in args]
+            assert len(keys) == 1, f"{name}: no GPU request runs the job on CPU"
+            (key,) = keys
+            assert "mi300a" not in args[key], f"{name}: mi300a is AMD; JAX needs CUDA"
+            assert "g." not in args[key], f"{name}: --vram picks MIG slices"
+            if name in ("fir", "nibi"):
+                assert ":" in args["gpus"], f"{name} needs a GPU model"
+            if name == "tamia":
+                assert args["gpus-per-node"] == "h100:4", "tamia allocates whole nodes"
+            if name.startswith("trillium"):
+                assert key == "gpus-per-node", f"{name} rejects --gpus"
+                assert not any(k.startswith("mem") for k in args), (
+                    f"{name} rejects memory requests"
+                )
 
 
 def test_every_cluster_grants_the_same_memory_per_cpu():
@@ -131,183 +256,10 @@ def test_every_cluster_grants_the_same_memory_per_cpu():
                 assert args["mem-per-cpu"] == f"{MEM_PER_CPU_GB}G", name
 
 
-def test_submit_command_can_pin_a_cluster():
-    from slurm.__main__ import _submission_command
-
-    exp = EXPERIMENTS["classic_grid"]
-    argv = _submission_command(exp, exp.configs[0].label, [1], cluster="vulcan")
-    assert argv[:3] == ["cluv", "submit", "vulcan"]
-
-
-def _submit(
-    monkeypatch, tmp_path, exit_codes: list[int]
-) -> tuple[int, list[list[str]]]:
-    import argparse
-
-    from slurm import __main__ as cli
-
-    log = tmp_path / "calls"
-    codes = tmp_path / "codes"
-    codes.write_text("\n".join(map(str, exit_codes)) + "\n")
-    fake = tmp_path / "bin" / "cluv"
-    fake.parent.mkdir()
-    fake.write_text(
-        "#!/bin/bash\n"
-        'if [[ -n "${FAKE_CLUV_LOCK:-}" ]]; then\n'
-        '  mkdir "$FAKE_CLUV_LOCK" || exit 9\n'
-        "  trap 'rmdir \"$FAKE_CLUV_LOCK\"' EXIT; sleep 0.3\n"
-        "fi\n"
-        f'echo "$*" >> {log}\n'
-        f"code=$(head -n1 {codes}); sed -i 1d {codes}\n"
-        'echo 1234; exit "$code"\n'
-    )
-    fake.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(
-        cli,
-        "tasks_to_submit",
-        lambda exp, skip_active: (list(range(exp.num_tasks)), 0, 0),
-    )
-    args = argparse.Namespace(
-        experiment="small_experiment",
-        include_active=False,
-        dry_run=False,
-        cluster="vulcan",
-    )
-    code = cli._cmd_submit(args, EXPERIMENTS)
-    calls = (
-        [line.split() for line in log.read_text().splitlines()] if log.exists() else []
-    )
-    return code, calls
-
-
-def test_submit_runs_one_cluv_submit_per_label_in_order(monkeypatch, tmp_path):
-    code, calls = _submit(monkeypatch, tmp_path, [0, 0])
-    assert code == 0
-    arrays = [next(a for a in call if a.startswith("--array=")) for call in calls]
-    assert arrays == ["--array=0,1", "--array=2,3"]
-
-
-def test_submits_never_overlap(monkeypatch, tmp_path):
-    lock = tmp_path / "lock"
-    monkeypatch.setenv("FAKE_CLUV_LOCK", str(lock))
-    code, calls = _submit(monkeypatch, tmp_path, [0, 0])
-    assert code == 0, (
-        "concurrent cluv submits race on git fetch in the cluster checkout"
-    )
-    assert len(calls) == 2
-
-
-def test_submit_stops_at_first_failed_cluv_submit(monkeypatch, tmp_path):
-    code, calls = _submit(monkeypatch, tmp_path, [1, 0])
-    assert code == 1
-    assert len(calls) == 1
-
-
-# --------------------------------------------------------------------------- queue detection
-
-
-def _fake_run(stdout: str, calls: list):
-    def run(cmd, **kwargs):
-        calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
-
-    return run
-
-
-# `cluv sh squeue ... -o %j,%i` output from fir, plus a line from another job and one without
-# the cluster prefix, which cluv sh prints for the cluster it runs on.
-CLUV_SH_STDOUT = """\
-[16:09:41] $ uvx --from=clustershell clush -S --hostfile                sh.py:76
-           /tmp/tmpfgh6_c2w.txt squeue --me -r -h -n                            
-           cluv-small_experiment-ln_off,cluv-small_experiment-ln_on -o          
-           %j,%i                                                                
-fir: cluv-small_experiment-ln_on,10625009_2
-fir: cluv-small_experiment-ln_on,10625009_3
-fir: cluv-small_experiment-ln_off,10625010_0
-vulcan: cluv-other_exp,555_7
-cluv-small_experiment-ln_off,10625010_1
-"""
-
-
-def test_active_task_ids_reads_every_cluster(monkeypatch):
-    calls: list = []
-    monkeypatch.setattr(queue.subprocess, "run", _fake_run(CLUV_SH_STDOUT, calls))
-
-    names = {"cluv-small_experiment-ln_off", "cluv-small_experiment-ln_on"}
-    assert queue.active_task_ids(names) == {0, 1, 2, 3}
-    (cmd,) = calls
-    assert cmd[:2] == ["cluv", "sh"]
-
-
-def test_squeue_arguments_survive_clush_unquoted(monkeypatch):
-    calls: list = []
-    monkeypatch.setattr(queue.subprocess, "run", _fake_run("", calls))
-    queue.active_task_ids(
-        {"cluv-small_experiment-ln_off", "cluv-small_experiment-ln_on"}
-    )
-    for arg in calls[0][2:]:
-        assert not any(c in arg for c in " |;&<>"), f"clush passes {arg!r} unquoted"
-
-
-@pytest.mark.parametrize(
-    "outcome",
-    [
-        FileNotFoundError("cluv"),
-        subprocess.CalledProcessError(1, "cluv", "", "squeue: error"),
-        subprocess.CompletedProcess(
-            "cluv", 0, "Not currently connected to any cluster. Use `cluv login`.\n", ""
-        ),
-    ],
-)
-def test_active_task_ids_fails_when_a_queue_is_unreadable(monkeypatch, outcome):
-    def run(cmd, **kwargs):
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(queue.subprocess, "run", run)
-    with pytest.raises(queue.QueueCheckFailed):
-        queue.active_task_ids({"cluv-classic_grid"})
-
-
-# --------------------------------------------------------------------------- cluv config
-
-
-def _allocations(cluster: dict) -> list[dict]:
-    args = cluster.get("sbatch_args", {})
-    return args if isinstance(args, list) else [args]
-
-
-GPU_KEYS = ("gpus", "gpus-per-node", "gres")
-
-
-def test_every_allocation_requests_one_gpu_or_slice():
-    for key in (*GPU_KEYS, "mem-per-cpu"):
-        assert key not in CLUV["sbatch_args"], (
-            f"{key} belongs per cluster: trillium rejects --gpus and memory requests"
-        )
-    assert "rocky" in CLUV["clusters"]
+def test_project_dirs():
     for name, cluster in CLUV["clusters"].items():
-        for args in _allocations(cluster):
-            keys = [k for k in GPU_KEYS if k in args]
-            assert len(keys) == 1, f"{name}: no GPU request runs the job on CPU"
-            (key,) = keys
-            assert "mi300a" not in args[key], f"{name}: mi300a is AMD; JAX needs CUDA"
-            if name in ("fir", "nibi"):
-                assert ":" in args["gpus"], f"{name} needs a GPU model"
-            if name == "tamia":
-                assert args == args | {"gpus-per-node": "h100:4"}, (
-                    "tamia allocates whole nodes"
-                )
-            if name.startswith("trillium"):
-                assert key == "gpus-per-node", f"{name} rejects --gpus"
-                assert not any(k.startswith("mem") for k in args), (
-                    f"{name} rejects memory requests"
-                )
-
-
-def test_clusters_that_refuse_home_keep_the_project_on_scratch():
+        project_dir = cluster.get("project_dir", CLUV["project_dir"])
+        assert project_dir.endswith("/model-uncertainty-exploration"), name
     # killarney: "Submitting jobs from directories residing in /home is not permitted".
     # trillium: "Job output requested to be written to a filesystem not available on
     # compute nodes".
@@ -315,38 +267,19 @@ def test_clusters_that_refuse_home_keep_the_project_on_scratch():
         assert CLUV["clusters"][name]["project_dir"].startswith("$SCRATCH/"), name
 
 
-def test_run_sbatch_has_no_sbatch_directives():
-    assert "#SBATCH" not in RUN_SBATCH.read_text()
-
-
-def test_results_symlink_is_runs():
-    assert CLUV["results_symlink"] == "runs"
-    assert CLUV["results_path"].endswith("model-uncertainty-exploration/runs")
-
-
-def test_cluv_owns_the_slurm_log_path():
-    for key in ("output", "error"):
-        assert key not in CLUV["sbatch_args"], key
-
-
-def test_default_job_script_is_run_sbatch():
+def test_cluv_config_matches_run_sbatch():
     assert CLUV["job_script_path"] == "slurm/run.sbatch"
-
-
-def test_project_dirs_name_this_project():
-    for name, cluster in CLUV.get("clusters", {}).items():
-        project_dir = cluster.get("project_dir", "")
-        assert "repos/cluv" not in project_dir, name
+    assert CLUV["results_symlink"] == "runs", "run.sbatch writes through runs/"
+    assert CLUV["results_path"].endswith("model-uncertainty-exploration/runs")
+    for key in ("output", "error"):
+        assert key not in CLUV["sbatch_args"], "cluv sets the log path"
 
 
 # --------------------------------------------------------------------------- run.sbatch
 
-needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
-
-def _executable(path: Path, body: str) -> None:
-    path.write_text(body)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+def test_run_sbatch_has_no_sbatch_directives():
+    assert "#SBATCH" not in RUN_SBATCH.read_text(), "sbatch options live in [tool.cluv]"
 
 
 @pytest.fixture
@@ -359,10 +292,13 @@ def fake_cluster(tmp_path):
     for d in (project, scratch_runs, tmpdir, bin_dir):
         d.mkdir(parents=True)
 
-    def git(*args):
-        subprocess.run(
-            ["git", "-C", str(project), *args], check=True, capture_output=True
-        )
+    def git(*args) -> str:
+        return subprocess.run(
+            ["git", "-C", str(project), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
     git("init", "-q")
     git("config", "user.email", "test@example.com")
@@ -370,12 +306,7 @@ def fake_cluster(tmp_path):
     (project / "VERSION").write_text("old\n")
     git("add", "VERSION")
     git("commit", "-qm", "old")
-    old_commit = subprocess.run(
-        ["git", "-C", str(project), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    old_commit = git("rev-parse", "HEAD")
     (project / "VERSION").write_text("new\n")
     git("commit", "-qam", "new")
 
@@ -425,7 +356,12 @@ def _run_sbatch(env, *args):
     )
 
 
-@needs_git
+def _assert_refused(fake_cluster, proc, reason: str) -> None:
+    assert proc.returncode != 0
+    assert reason in proc.stdout + proc.stderr
+    assert not fake_cluster["result"].exists(), "main.py must not run"
+
+
 def test_run_sbatch_runs_task_from_clone_at_commit(fake_cluster):
     proc = _run_sbatch(fake_cluster["env"], "classic_grid")
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -441,47 +377,25 @@ def test_run_sbatch_runs_task_from_clone_at_commit(fake_cluster):
     assert "sync --frozen" in fake_cluster["uv_log"].read_text()
 
 
-@needs_git
-@pytest.mark.parametrize(
-    "unset, message",
-    [
-        ("SLURM_ARRAY_TASK_ID", "SLURM_ARRAY_TASK_ID"),
-        ("SLURM_TMPDIR", "SLURM_TMPDIR"),
-        ("GIT_COMMIT", "GIT_COMMIT"),
-    ],
-)
-def test_run_sbatch_requires_slurm_and_cluv_env(fake_cluster, unset, message):
-    env = dict(fake_cluster["env"])
-    del env[unset]
-    proc = _run_sbatch(env, "classic_grid")
-    assert proc.returncode != 0
-    assert message in proc.stderr + proc.stdout
-    assert not fake_cluster["result"].exists()
+@pytest.mark.parametrize("var", ["SLURM_ARRAY_TASK_ID", "SLURM_TMPDIR", "GIT_COMMIT"])
+def test_run_sbatch_requires_slurm_and_cluv_env(fake_cluster, var):
+    env = {k: v for k, v in fake_cluster["env"].items() if k != var}
+    _assert_refused(fake_cluster, _run_sbatch(env, "classic_grid"), var)
 
 
-@needs_git
 def test_run_sbatch_requires_experiment(fake_cluster):
-    proc = _run_sbatch(fake_cluster["env"])
-    assert proc.returncode != 0
-    assert "EXPERIMENT" in proc.stderr
-    assert not fake_cluster["result"].exists()
+    _assert_refused(fake_cluster, _run_sbatch(fake_cluster["env"]), "EXPERIMENT")
 
 
-@needs_git
 def test_run_sbatch_refuses_real_runs_directory(fake_cluster):
     runs = fake_cluster["project"] / "runs"
     runs.unlink()
     runs.mkdir()
     proc = _run_sbatch(fake_cluster["env"], "classic_grid")
-    assert proc.returncode != 0
-    assert "runs symlink" in proc.stdout
-    assert not fake_cluster["result"].exists()
+    _assert_refused(fake_cluster, proc, "runs symlink")
 
 
-@needs_git
 def test_run_sbatch_requires_venv(fake_cluster):
     shutil.rmtree(fake_cluster["project"] / ".venv")
     proc = _run_sbatch(fake_cluster["env"], "classic_grid")
-    assert proc.returncode != 0
-    assert "cluv sync" in proc.stdout
-    assert not fake_cluster["result"].exists()
+    _assert_refused(fake_cluster, proc, "cluv sync")
