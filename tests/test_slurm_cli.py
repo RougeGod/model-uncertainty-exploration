@@ -86,13 +86,26 @@ def test_submit_command_uses_cluv():
         assert not any(f.startswith(banned) for f in flags), banned
 
 
-def test_submit_command_passes_explicit_memory():
+@pending("memory as CPUs")
+def test_submit_command_asks_for_memory_as_cpus():
     from slurm.__main__ import _submission_command
 
     exp = EXPERIMENTS["classic_plan_every_cheap_model_long"]
-    assert exp.mem_per_cpu == "128G"
     argv = _submission_command(exp, exp.configs[0].label, [0], cluster="first")
-    assert "--mem-per-cpu=128G" in argv
+    assert "--cpus-per-task=4" in argv, "128 GB at 32G per CPU"
+    assert not any(a.startswith("--mem") for a in argv), (
+        "trillium rejects memory requests"
+    )
+
+
+@pending("memory as CPUs")
+def test_every_cluster_grants_the_same_memory_per_cpu():
+    from slurm.__main__ import MEM_PER_CPU_GB
+
+    for name, cluster in CLUV["clusters"].items():
+        for args in _allocations(cluster):
+            if not name.startswith("trillium"):
+                assert args["mem-per-cpu"] == f"{MEM_PER_CPU_GB}G", name
 
 
 def test_submit_command_can_pin_a_cluster():
