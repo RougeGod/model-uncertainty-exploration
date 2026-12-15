@@ -1,15 +1,15 @@
 # model-uncertainty-exploration
 
-##Submitting Jobs
-Job submission is handled by cluv[https://github.com/mila-iqia/cluv]. 
-To submit a job from a personal computer,
-log in to all clusters which support single-GPU jobs via `cluv login`, and
-submit a named experiment using python -m slurm submit <experiment_name>. 
+## Submitting jobs
 
-To check which commands will be run, use python -m slurm submit --dry-run <experiment_name>
+Jobs are submitted from your own machine with [cluv](https://mila-iqia.github.io/cluv/).
 
+1. From the repository root, log in to the clusters: `cluv login vulcan rocky fir ...`
+2. Preview the commands: `uv run python -m slurm submit --dry-run <experiment>`
+3. Submit: `uv run python -m slurm submit <experiment>`. Add `--cluster <name>` to pick a cluster; by default cluv picks the allocation that starts first.
 
-Results from clusters can be fetched to the desktop with `cluv sync`.
-It is possible to change the folder where experimental results end up by modifying
-the SCRATCH folder in pyproject's tool.cluv.local.
+Experiments are defined in `slurm/experiments.py`. Cluster accounts and GPU requests are in `[tool.cluv]` in `pyproject.toml`.
 
+## Fetching results
+
+`scripts/sync.sh` runs `cluv sync` and plots the results. Results land in `$SCRATCH/model-uncertainty-exploration/runs`, where `SCRATCH` comes from `[tool.cluv.local]` in `pyproject.toml` (`~/Desktop` by default).
