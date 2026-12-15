@@ -9,7 +9,6 @@ class BestSequences:
 
 
 class DummyPolicyOptimizer:
-
     def __init__(self, *args, **kwargs):
         return
 

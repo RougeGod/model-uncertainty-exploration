@@ -92,21 +92,21 @@ class RNDConfig:
     update_steps: int = 100
 
 
-
 @dataclass(frozen=True)
 class OpaxConfig:
     """Opax agent (--opax) and its iCEM planner hyperparameters"""
-    #iCEM configuration
+
+    # iCEM configuration
     num_samples: int = 500
     num_elites: int = 50
     init_std: float = 0.5
     alpha: float = 0.0
     elite_set_fraction: float = 0.3
-    horizon: int = 25 #depends on env: 20 for CC, 30 for mujoco
+    horizon: int = 25  # depends on env: 20 for CC, 30 for mujoco
     train_steps_per_model_update: int = 35
     transitions_per_update: int = 500
     normalize: bool = True
-    #model configuration
+    # model configuration
     num_ensembles: int = 5
     num_layers: int = 2
     hidden_dim: int = 256

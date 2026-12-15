@@ -49,12 +49,18 @@ class ActionCodec:
         else:
             shape = tuple(action_space.shape)
             self.act_dim = math.prod(shape)
-            self.low = jnp.broadcast_to(jnp.asarray(action_space.low, jnp.float32), shape)
+            self.low = jnp.broadcast_to(
+                jnp.asarray(action_space.low, jnp.float32), shape
+            )
             self.high = jnp.broadcast_to(
                 jnp.asarray(action_space.high, jnp.float32), shape
             )
-            if not (jnp.all(jnp.isfinite(self.low)) and jnp.all(jnp.isfinite(self.high))):
-                raise ValueError("ActionCodec needs a Box action space with finite bounds")
+            if not (
+                jnp.all(jnp.isfinite(self.low)) and jnp.all(jnp.isfinite(self.high))
+            ):
+                raise ValueError(
+                    "ActionCodec needs a Box action space with finite bounds"
+                )
 
     def _bin_index(self, u: jax.Array) -> jax.Array:
         i = jnp.floor((u + 1.0) / 2.0 * self.n)
@@ -198,8 +204,8 @@ class SnappedHUCRLModel(ActiveLearningHUCRLModel):
 def initial_model_props(
     obs_dim: int, act_dim: int, batch_shape: tuple[int, ...] = ()
 ) -> ModelProperties:
-    #starts a model with identity transformations on the normalizer,
-    #vmappable
+    # starts a model with identity transformations on the normalizer,
+    # vmappable
     obs_shape = (*batch_shape, obs_dim)
     act_shape = (*batch_shape, act_dim)
     return ModelProperties(
@@ -214,9 +220,10 @@ def initial_model_props(
 
 
 class OpaxState(NamedTuple):
-	model_params: Any
-	model_opt_state: Any
-	model_props: ModelProperties
+    model_params: Any
+    model_opt_state: Any
+    model_props: ModelProperties
+
 
 @struct.dataclass(frozen=True)
 class OpaxPolicy:
@@ -225,6 +232,7 @@ class OpaxPolicy:
     # Static (part of the pytree structure, not a leaf) so the rollout can branch on it
     # with a plain `if` and jit compiles explore and eval rollouts separately.
     evaluation: bool = struct.field(pytree_node=False, default=False)
+
 
 class OpaxAgent:
     """OPAX: optimistic active exploration with an MPC (iCEM) planner.
@@ -243,7 +251,9 @@ class OpaxAgent:
         action_remapper = ActionCodec(env.action_space(single_env_params))
         self.act_dim = action_remapper.act_dim  # 1 for Discrete (bin centre), not n
         self.obs_dim = obs_dim
-        self.planning_dim = self.act_dim + obs_dim  # real action, then HUCRL's eta per obs dim
+        self.planning_dim = (
+            self.act_dim + obs_dim
+        )  # real action, then HUCRL's eta per obs dim
 
         self.codec = action_remapper
         self.model = SnappedHUCRLModel(
@@ -259,7 +269,7 @@ class OpaxAgent:
             pred_diff=config.pred_diff,
             beta=config.beta,
         )
-    
+
         self.optimizer = ICemTO(
             horizon=config.horizon,
             action_dim=(self.planning_dim,),
@@ -277,20 +287,21 @@ class OpaxAgent:
         self.loggers = loggers
         # One compiled update for all seeds: per-seed core vmapped over the seed axis
         # (buffer arrays, state and keys batched; size shared).
-        self._update = jax.jit(jax.vmap(self._update_one, in_axes=(0, 0, 0, 0, None, 0)))
+        self._update = jax.jit(
+            jax.vmap(self._update_one, in_axes=(0, 0, 0, 0, None, 0))
+        )
 
     def init(self, keys: jax.Array) -> OpaxState:
         """keys: (B,) seed keys -> OpaxState with a leading B axis on every leaf."""
         return jax.vmap(self.initialize_model)(keys)
 
-    #initializes an OpaxState with identity scaling and default parameters
+    # initializes an OpaxState with identity scaling and default parameters
     def initialize_model(self, key: jax.Array):
         props = initial_model_props(self.obs_dim, self.act_dim, ())
         params = self.model.init_params(key)
         opt_state = self.model.init_opt_state(params)
         return OpaxState(params, opt_state, props)
-        
-        
+
     def explore_policy(self, agent_state: OpaxState) -> "OpaxPolicy":
         return self.policy(agent_state, evaluation=False)
 
@@ -298,15 +309,12 @@ class OpaxAgent:
         return self.policy(agent_state, evaluation=True)
 
     def policy(self, agent_state: OpaxState, evaluation: bool) -> "OpaxPolicy":
-        #no planning here, just a way to 
+        # no planning here, just a way to
         return OpaxPolicy(
             model_params=agent_state.model_params,
             model_props=agent_state.model_props,
             evaluation=evaluation,
         )
-
-
-
 
     def make_rollout(self, config, env, env_params, training=True):
         """Real-env rollout that plans with iCEM at every step (MPC).
@@ -440,7 +448,9 @@ class OpaxAgent:
             logger.log_scalar("opax/train_nll", metrics["train_nll"][b, -1], step)
             logger.log_scalar("opax/grad_norm", metrics["grad_norm"][b, -1], step)
             logger.log_scalar("opax/val_mse", metrics["val_mse"][b], step)
-            logger.log_scalar("opax/val_mse_no_change", metrics["val_mse_no_change"][b], step)
+            logger.log_scalar(
+                "opax/val_mse_no_change", metrics["val_mse_no_change"][b], step
+            )
             logger.log_scalar("opax/calibration_alpha", metrics["alpha_mean"][b], step)
             logger.log_scalar(
                 "opax/calibration_error", metrics["calibration_error"][b], step
@@ -566,6 +576,3 @@ class OpaxAgent:
             os.path.join(base, "props"), dataclasses.asdict(state.model_props)
         )
         checkpointer.wait_until_finished()
-        
-
-

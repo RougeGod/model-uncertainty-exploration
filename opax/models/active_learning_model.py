@@ -18,15 +18,15 @@ EPS = 1e-6
 
 
 def evaluate_for_exploration(
-        pred_fn: Callable,
-        parameters: PyTree,
-        obs: chex.Array,
-        action: chex.Array,
-        rng: jax.Array,
-        model_props: ModelProperties = default_model_properties,
-        sampling_idx: int | None = None,
-        use_log_uncertainties: bool = False,
-        use_al_uncertainties: bool = False,
+    pred_fn: Callable,
+    parameters: PyTree,
+    obs: chex.Array,
+    action: chex.Array,
+    rng: jax.Array,
+    model_props: ModelProperties = default_model_properties,
+    sampling_idx: int | None = None,
+    use_log_uncertainties: bool = False,
+    use_al_uncertainties: bool = False,
 ):
     """Predicts next state and calculates opax reward"""
     model_rng = None
@@ -56,13 +56,14 @@ def evaluate_for_exploration(
 
 
 class ActiveLearningPETSModel(BayesianDynamicsModel):
-    def __init__(self,
-                 use_log_uncertainties: bool = True,
-                 use_al_uncertainties: bool = True,
-                 action_cost: float = 0.0,
-                 *args,
-                 **kwargs
-                 ):
+    def __init__(
+        self,
+        use_log_uncertainties: bool = True,
+        use_al_uncertainties: bool = True,
+        action_cost: float = 0.0,
+        *args,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.use_log_uncertainties = use_log_uncertainties
         self.use_al_uncertainties = use_al_uncertainties
@@ -73,12 +74,12 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
         super()._init_fn()
 
         def predict_with_uncertainty(
-                parameters,
-                obs,
-                action,
-                rng,
-                sampling_idx=self.sampling_idx,
-                model_props: ModelProperties = default_model_properties,
+            parameters,
+            obs,
+            action,
+            rng,
+            sampling_idx=self.sampling_idx,
+            model_props: ModelProperties = default_model_properties,
         ):
             return self._predict_with_uncertainty(
                 predict_fn=self.model._predict,
@@ -96,12 +97,12 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
         self.predict_with_uncertainty = jax.jit(predict_with_uncertainty)
 
         def _evaluate_for_exploration(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int | None = None,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
         ):
             next_obs, reward = evaluate_for_exploration(
                 pred_fn=self.predict_with_uncertainty,
@@ -120,15 +121,15 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
 
         self.evaluate_for_exploration = jax.jit(_evaluate_for_exploration)
         sampling_type = SamplingType()
-        sampling_type.set_type('mean')
+        sampling_type.set_type("mean")
 
         def predict_with_mean(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int = 0,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int = 0,
         ):
             """Predict next state using only the mean model."""
             return self._predict(
@@ -147,12 +148,12 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
         self.predict_with_mean = jax.jit(predict_with_mean)
 
         def evaluate(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int | None = None,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
         ):
             """Evaluate using the mean model."""
             return self._evaluate(
@@ -171,16 +172,16 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
 
     @staticmethod
     def _predict_with_uncertainty(
-            predict_fn: Callable,
-            parameters: PyTree,
-            obs: chex.Array,
-            action: chex.Array,
-            rng: jax.Array,
-            sampling_type: SamplingType,
-            num_ensembles: int,
-            sampling_idx: int,
-            model_props: ModelProperties = default_model_properties,
-            pred_diff: bool = 1,
+        predict_fn: Callable,
+        parameters: PyTree,
+        obs: chex.Array,
+        action: chex.Array,
+        rng: jax.Array,
+        sampling_type: SamplingType,
+        num_ensembles: int,
+        sampling_idx: int,
+        model_props: ModelProperties = default_model_properties,
+        pred_diff: bool = 1,
     ):
         """Predict next state, epistemic and aleatoric uncertainty."""
         bias_obs = model_props.bias_obs
@@ -197,38 +198,28 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
         epistemic_uncertainty = jnp.std(mean, axis=0)
         aleatoric_uncertainty = jnp.sqrt(jnp.mean(jnp.square(std), axis=0))
 
-        sampling_scheme = 'mean' if rng is None \
-            else sampling_type.name
+        sampling_scheme = "mean" if rng is None else sampling_type.name
 
-        if sampling_scheme == 'mean':
+        if sampling_scheme == "mean":
             mean, _ = jnp.split(next_obs_tot, 2, axis=-1)
             next_obs = jnp.mean(mean, axis=0)
 
-        elif sampling_scheme == 'TS1':
+        elif sampling_scheme == "TS1":
             model_rng, sample_rng = jax.random.split(rng, 2)
             model_idx = jax.random.randint(
-                model_rng,
-                shape=(1,),
-                minval=0,
-                maxval=num_ensembles)
+                model_rng, shape=(1,), minval=0, maxval=num_ensembles
+            )
 
             model_idx = model_idx.squeeze()
 
-            next_obs = sample(
-                next_obs_tot,
-                model_idx,
-                sample_rng
+            next_obs = sample(next_obs_tot, model_idx, sample_rng)
+        elif sampling_scheme == "TSInf":
+            assert sampling_idx.shape[0] == 1, (
+                "Set sampling indexes size to be particle size"
             )
-        elif sampling_scheme == 'TSInf':
-            assert sampling_idx.shape[0] == 1, \
-                'Set sampling indexes size to be particle size'
-            next_obs = sample(
-                next_obs_tot,
-                sampling_idx,
-                rng
-            )
+            next_obs = sample(next_obs_tot, sampling_idx, rng)
 
-        elif sampling_scheme == 'DS':
+        elif sampling_scheme == "DS":
             mean, std = jnp.split(next_obs_tot, 2, axis=-1)
             obs_mean = jnp.mean(mean, axis=0)
             al_var = jnp.mean(jnp.square(std), axis=0)
@@ -241,18 +232,22 @@ class ActiveLearningPETSModel(BayesianDynamicsModel):
                 rng,
             )
         next_obs = next_obs * scale_out + bias_out + pred_diff * obs
-        return next_obs, epistemic_uncertainty * scale_out, aleatoric_uncertainty * scale_out
+        return (
+            next_obs,
+            epistemic_uncertainty * scale_out,
+            aleatoric_uncertainty * scale_out,
+        )
 
 
 class ActiveLearningHUCRLModel(HUCRLModel):
-
-    def __init__(self,
-                 use_log_uncertainties: bool = True,
-                 use_al_uncertainties: bool = True,
-                 action_cost: float = 0.0,
-                 *args,
-                 **kwargs
-                 ):
+    def __init__(
+        self,
+        use_log_uncertainties: bool = True,
+        use_al_uncertainties: bool = True,
+        action_cost: float = 0.0,
+        *args,
+        **kwargs,
+    ):
 
         super().__init__(*args, **kwargs)
         self.use_log_uncertainties = use_log_uncertainties
@@ -263,13 +258,14 @@ class ActiveLearningHUCRLModel(HUCRLModel):
     def _init_fn(self):
         super()._init_fn()
 
-        def predict_with_uncertainty(parameters,
-                                     obs,
-                                     action,
-                                     rng,
-                                     model_props: ModelProperties = default_model_properties,
-                                     sampling_idx: int | None = None,
-                                     ):
+        def predict_with_uncertainty(
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
+        ):
             return self._predict_with_uncertainty(
                 predict_fn=self.model._predict,
                 parameters=parameters,
@@ -286,12 +282,12 @@ class ActiveLearningHUCRLModel(HUCRLModel):
         self.predict_with_uncertainty = jax.jit(predict_with_uncertainty)
 
         def _evaluate_for_exploration(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int | None = None,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
         ):
             next_obs, reward = evaluate_for_exploration(
                 pred_fn=self.predict_with_uncertainty,
@@ -312,13 +308,14 @@ class ActiveLearningHUCRLModel(HUCRLModel):
         # evaluate for exploration uses optimistic model
         self.evaluate_for_exploration = jax.jit(_evaluate_for_exploration)
 
-        def predict_with_mean(parameters,
-                              obs,
-                              action,
-                              rng,
-                              model_props: ModelProperties = default_model_properties,
-                              sampling_idx: int | None = None,
-                              ):
+        def predict_with_mean(
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
+        ):
             """Predict next state using the mean model only."""
             return self._predict(
                 predict_fn=self.model._predict,
@@ -340,12 +337,12 @@ class ActiveLearningHUCRLModel(HUCRLModel):
 
         # evaluation is only done with the mean
         def evaluate(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int | None = None,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
         ):
             return self._evaluate(
                 pred_fn=self.predict_with_mean,
@@ -363,16 +360,16 @@ class ActiveLearningHUCRLModel(HUCRLModel):
 
     @staticmethod
     def _predict_with_uncertainty(
-            predict_fn,
-            parameters,
-            act_dim: int,
-            obs,
-            action,
-            rng,
-            beta,
-            model_props: ModelProperties = default_model_properties,
-            pred_diff: bool = 1,
-            sampling_idx: int | None = None,
+        predict_fn,
+        parameters,
+        act_dim: int,
+        obs,
+        action,
+        rng,
+        beta,
+        model_props: ModelProperties = default_model_properties,
+        pred_diff: bool = 1,
+        sampling_idx: int | None = None,
     ):
         """Predict next state (with optimism), epistemic and aleatoric std."""
         alpha = model_props.alpha
@@ -395,10 +392,13 @@ class ActiveLearningHUCRLModel(HUCRLModel):
             al_uncertainty = jnp.sqrt(jnp.mean(jnp.square(std), axis=0))
 
         else:
+
             def get_epistemic_estimate(mean, std, eta, rng):
                 next_obs_eps_std = jnp.std(mean, axis=0)
                 al_uncertainty = jnp.sqrt(jnp.mean(jnp.square(std), axis=0))
-                next_state_mean = jnp.mean(mean, axis=0) + beta * alpha * next_obs_eps_std * eta
+                next_state_mean = (
+                    jnp.mean(mean, axis=0) + beta * alpha * next_obs_eps_std * eta
+                )
                 next_obs = sample_normal_dist(
                     next_state_mean,
                     al_uncertainty,
@@ -406,6 +406,8 @@ class ActiveLearningHUCRLModel(HUCRLModel):
                 )
                 return next_obs, next_obs_eps_std, al_uncertainty
 
-            next_obs, next_obs_eps_std, al_uncertainty = get_epistemic_estimate(mean, std, eta, rng)
+            next_obs, next_obs_eps_std, al_uncertainty = get_epistemic_estimate(
+                mean, std, eta, rng
+            )
         next_obs = next_obs * scale_out + bias_out + pred_diff * obs
         return next_obs, next_obs_eps_std * scale_out, al_uncertainty * scale_out

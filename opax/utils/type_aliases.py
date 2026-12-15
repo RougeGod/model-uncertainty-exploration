@@ -1,4 +1,3 @@
-
 import jax
 from flax import struct
 
@@ -13,6 +12,7 @@ class ModelProperties:
     scale_act: jax.Array | float = 1.0
     scale_out: jax.Array | float = 1.0
 
+
 @struct.dataclass
 class PolicyProperties:
     policy_bias_obs: jax.Array | float = 0.0
@@ -24,5 +24,3 @@ class PolicyProperties:
 # and a call in a default argument was already evaluated once per function anyway.
 default_model_properties = ModelProperties()
 default_policy_properties = PolicyProperties()
-
-

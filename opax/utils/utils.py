@@ -21,8 +21,9 @@ EPS = 1e-6
 @jit
 def gaussian_log_likelihood(x: chex.Array, mu: chex.Array, sig: chex.Array):
     log_sig = jnp.log(sig + EPS)
-    log_l = -0.5 * (2 * log_sig + jnp.log(2 * jnp.pi)
-                    + jnp.square((x - mu) / (sig + EPS)))
+    log_l = -0.5 * (
+        2 * log_sig + jnp.log(2 * jnp.pi) + jnp.square((x - mu) / (sig + EPS))
+    )
     log_l = jnp.sum(log_l, axis=-1)
     return log_l
 
@@ -35,7 +36,9 @@ def sample_normal_dist(mu: chex.Array, sig: chex.Array, rng: jax.Array):
 @jit
 def rbf_kernel(x: chex.Array, y: chex.Array, bandwidth: float | None = None):
     square_sum = lambda x, y: jnp.sum(jnp.square(x - y))
-    pairwise = jax.vmap(lambda y: jax.vmap(lambda x: square_sum(x, y), in_axes=0, out_axes=0)(x))(y)
+    pairwise = jax.vmap(
+        lambda y: jax.vmap(lambda x: square_sum(x, y), in_axes=0, out_axes=0)(x)
+    )(y)
     n_x = x.shape[-2]
     if bandwidth is None:
         bandwidth = jnp.median(pairwise)
@@ -46,8 +49,13 @@ def rbf_kernel(x: chex.Array, y: chex.Array, bandwidth: float | None = None):
 
 
 @partial(jit, static_argnums=(2, 3))
-def rollout_actions(action_sequence: chex.Array, initial_state: chex.Array, dynamics_model, reward_model,
-                    rng: jax.Array):
+def rollout_actions(
+    action_sequence: chex.Array,
+    initial_state: chex.Array,
+    dynamics_model,
+    reward_model,
+    rng: jax.Array,
+):
     state = initial_state
     states = jnp.zeros_like(initial_state)
     batch_size = initial_state.shape[0]
@@ -69,8 +77,14 @@ def rollout_actions(action_sequence: chex.Array, initial_state: chex.Array, dyna
 
 
 @partial(jit, static_argnums=(0, 2, 3, 5))
-def rollout_policy(policy: Callable, initial_state: chex.Array, dynamics_model, reward_model,
-                   rng: jax.Array,  num_steps: int = 10):
+def rollout_policy(
+    policy: Callable,
+    initial_state: chex.Array,
+    dynamics_model,
+    reward_model,
+    rng: jax.Array,
+    num_steps: int = 10,
+):
     state = initial_state
     state_shape = (num_steps + 1,) + initial_state.shape
     states = jnp.zeros(state_shape)
@@ -113,25 +127,24 @@ def rollout_policy(policy: Callable, initial_state: chex.Array, dynamics_model, 
 
 @partial(jax.jit, static_argnums=(0, 3, 5, 11))
 def sample_trajectories(
-        evaluate_fn: Callable,
-        parameters: PyTree,
-        init_state: jnp.ndarray,
-        horizon: int,
-        key: jax.Array | None,
-        policy: Callable | None = None,
-        actor_params=None,
-        actions: jnp.ndarray | None = None,
-        model_props: ModelProperties=default_model_properties,
-        sampling_idx: jnp.ndarray | int | None = None,
-        policy_props: PolicyProperties=default_policy_properties,
-        stop_grads: bool = True,
-        # observations: Optional[jnp.ndarray] = None
+    evaluate_fn: Callable,
+    parameters: PyTree,
+    init_state: jnp.ndarray,
+    horizon: int,
+    key: jax.Array | None,
+    policy: Callable | None = None,
+    actor_params=None,
+    actions: jnp.ndarray | None = None,
+    model_props: ModelProperties = default_model_properties,
+    sampling_idx: jnp.ndarray | int | None = None,
+    policy_props: PolicyProperties = default_policy_properties,
+    stop_grads: bool = True,
+    # observations: Optional[jnp.ndarray] = None
 ) -> Transition:
     """
     Generates a batch of simulated trajectories
     """
-    assert policy is not None or actions is not None, \
-        'Please provide policy or actor'
+    assert policy is not None or actions is not None, "Please provide policy or actor"
     # use_observations = observations is not None
     use_policy = policy is not None
 
@@ -145,11 +158,13 @@ def sample_trajectories(
         if use_policy:
             seed, actor_seed = jax.random.split(seed, 2)
             if stop_grads:
-                normalized_obs = (jax.lax.stop_gradient(obs) - policy_props.policy_bias_obs) / \
-                                     (policy_props.policy_scale_obs + EPS)
+                normalized_obs = (
+                    jax.lax.stop_gradient(obs) - policy_props.policy_bias_obs
+                ) / (policy_props.policy_scale_obs + EPS)
             else:
-                normalized_obs = (obs - policy_props.policy_bias_obs) / \
-                                 (policy_props.policy_scale_obs + EPS)
+                normalized_obs = (obs - policy_props.policy_bias_obs) / (
+                    policy_props.policy_scale_obs + EPS
+                )
             acs = policy(actor_params=actor_params, obs=normalized_obs, rng=actor_seed)
         else:
             acs = ins[-1]
@@ -236,17 +251,21 @@ def tree_stack(trees: PyTree, axis=0):
 def get_idx(tree: PyTree, idx: int):
     return jax.tree_util.tree_map(lambda x: x[idx], tree)
 
+
 @jit
 def rewards_to_return(rewards: jax.Array, gamma: jnp.float32):
-    #accepts a floating point gamma and array of rewards
-    #computes the return with correct discounting
+    # accepts a floating point gamma and array of rewards
+    # computes the return with correct discounting
     reward_len = rewards.shape[0]
-    return_weights = jnp.logspace(reward_len-1, 0, base=gamma, num=reward_len, endpoint=True)
+    return_weights = jnp.logspace(
+        reward_len - 1, 0, base=gamma, num=reward_len, endpoint=True
+    )
     return jnp.dot(return_weights, rewards)
+
 
 def convert_to_jax(x):
     return jnp.asarray(x)
-    #if not isinstance(x, jax.Array):
+    # if not isinstance(x, jax.Array):
     #    return jnp.asarray(x)
-    #else:
+    # else:
     #    return x

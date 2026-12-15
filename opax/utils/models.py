@@ -20,30 +20,50 @@ from opax.utils.utils import gaussian_log_likelihood, rbf_kernel
 EPS = 1e-6
 
 
-def _calibration_errors(calibration_score_fn: Callable, params: PyTree, xs: chex.Array, ys: chex.Array,
-                        ps: chex.Array, alpha: chex.Array, output_dim: int) -> chex.Array:
+def _calibration_errors(
+    calibration_score_fn: Callable,
+    params: PyTree,
+    xs: chex.Array,
+    ys: chex.Array,
+    ps: chex.Array,
+    alpha: chex.Array,
+    output_dim: int,
+) -> chex.Array:
     ps_hat = calibration_score_fn(params, xs, ys, ps, alpha)
     ps = jnp.repeat(ps[..., jnp.newaxis], repeats=output_dim, axis=1)
     return jnp.mean((ps - ps_hat) ** 2, axis=0)
 
 
-def _calculate_calibration_alpha(calibration_error_fn: Callable, params: PyTree, xs: chex.Array, ys: chex.Array,
-                                 num_ps: int, output_dim: int) ->[chex.Array, chex.Array]:
+def _calculate_calibration_alpha(
+    calibration_error_fn: Callable,
+    params: PyTree,
+    xs: chex.Array,
+    ys: chex.Array,
+    num_ps: int,
+    output_dim: int,
+) -> [chex.Array, chex.Array]:
     # We flip so that we rather take more uncertainty model than less
     ps = jnp.linspace(0, 1, num_ps + 1)[1:]
     test_alpha = jnp.flip(jnp.linspace(0, 10, 100)[1:])
     test_alphas = jnp.repeat(test_alpha[..., jnp.newaxis], repeats=output_dim, axis=1)
     errors = vmap(calibration_error_fn, in_axes=(None, None, None, None, 0))(
-        params, xs, ys, ps, test_alphas)
+        params, xs, ys, ps, test_alphas
+    )
     indices = jnp.argmin(errors, axis=0)
     best_alpha = test_alpha[indices]
     assert best_alpha.shape == (output_dim,)
     return best_alpha, jnp.diag(errors[indices])
 
 
-def _predict(apply_fn: Callable, params: PyTree, x: chex.Array, sig_max: chex.Array | float,
-             sig_min: chex.Array | float, rng: jax.Array | None = None,
-             deterministic: bool = False) -> chex.Array:
+def _predict(
+    apply_fn: Callable,
+    params: PyTree,
+    x: chex.Array,
+    sig_max: chex.Array | float,
+    sig_min: chex.Array | float,
+    rng: jax.Array | None = None,
+    deterministic: bool = False,
+) -> chex.Array:
     """Predict next mean and aleatoric std."""
     forward = jax.vmap(apply_fn, (0, None))
     predictions = forward(params, x)
@@ -58,20 +78,20 @@ def _predict(apply_fn: Callable, params: PyTree, x: chex.Array, sig_max: chex.Ar
 
 class ProbabilisticEnsembleModel:
     def __init__(
-            self,
-            input_dim: int,
-            output_dim: int = 1,
-            num_ensemble: int = 10,
-            hidden_dim: int = 256,
-            num_layers: int = 2,
-            activation: str = "swish",
-            lr: float = 1e-3,
-            weight_decay: float = 1e-4,
-            seed: int = 0,
-            sig_min: float = 1e-3,
-            sig_max: float = 1e3,
-            deterministic: bool = False,
-            initialize_train_fn: bool = True,
+        self,
+        input_dim: int,
+        output_dim: int = 1,
+        num_ensemble: int = 10,
+        hidden_dim: int = 256,
+        num_layers: int = 2,
+        activation: str = "swish",
+        lr: float = 1e-3,
+        weight_decay: float = 1e-4,
+        seed: int = 0,
+        sig_min: float = 1e-3,
+        sig_max: float = 1e3,
+        deterministic: bool = False,
+        initialize_train_fn: bool = True,
     ):
         self.input_dim = input_dim
         self.output_dim = output_dim
@@ -92,12 +112,13 @@ class ProbabilisticEnsembleModel:
             )
 
         self._make_mlp = make_mlp
-        self.graphdef, _ = nnx.split(nnx.eval_shape(lambda: make_mlp(jax.random.key(0))))
+        self.graphdef, _ = nnx.split(
+            nnx.eval_shape(lambda: make_mlp(jax.random.key(0)))
+        )
         self.net = lambda params, x: nnx.merge(self.graphdef, params)(x)[0]
         self.sig_min = sig_min
         self.sig_max = sig_max
-        self.optimizer = optax.adamw(learning_rate=lr,
-                                     weight_decay=weight_decay)
+        self.optimizer = optax.adamw(learning_rate=lr, weight_decay=weight_decay)
         # Legacy stateful attributes seeded from `seed`. Functional callers (OpaxAgent)
         # use init_params(key) / init_opt_state(params) and ignore these.
         self.rng, init_key = jax.random.split(jax.random.PRNGKey(seed))
@@ -107,26 +128,28 @@ class ProbabilisticEnsembleModel:
         self.opt_state = optimizer_state
         self.init_particles = particles
         self.init_optimizer_state = optimizer_state
-        self._predict = jit(lambda params, x:
-                            _predict(
-                                apply_fn=self.net,
-                                params=params,
-                                x=x,
-                                sig_max=self.sig_max,
-                                sig_min=self.sig_min,
-                                deterministic=deterministic,
-                            )
-                            )
+        self._predict = jit(
+            lambda params, x: _predict(
+                apply_fn=self.net,
+                params=params,
+                x=x,
+                sig_max=self.sig_max,
+                sig_min=self.sig_min,
+                deterministic=deterministic,
+            )
+        )
         self.num_ps = 10
         if initialize_train_fn:
-            self._train_step = jit(lambda params, opt_state, x, y: self._train_fn(
-                predict_fn=self._predict,
-                update_fn=self.optimizer.update,
-                params=params,
-                opt_state=opt_state,
-                x=x,
-                y=y,
-            ))
+            self._train_step = jit(
+                lambda params, opt_state, x, y: self._train_fn(
+                    predict_fn=self._predict,
+                    update_fn=self.optimizer.update,
+                    params=params,
+                    opt_state=opt_state,
+                    x=x,
+                    y=y,
+                )
+            )
 
         def calculate_calibration_score(params, xs, ys, ps, alpha):
             return self._calculate_calibration_score(
@@ -186,9 +209,15 @@ class ProbabilisticEnsembleModel:
         return self._predict(self.particles, x)
 
     @staticmethod
-    def _train_fn(predict_fn: Callable, update_fn: Callable, params: PyTree, opt_state: PyTree,
-                  x: chex.Array, y: chex.Array,
-                  prior_particles: PyTree | None = None) -> [PyTree, PyTree, chex.Array, chex.Array]:
+    def _train_fn(
+        predict_fn: Callable,
+        update_fn: Callable,
+        params: PyTree,
+        opt_state: PyTree,
+        x: chex.Array,
+        y: chex.Array,
+        prior_particles: PyTree | None = None,
+    ) -> [PyTree, PyTree, chex.Array, chex.Array]:
         likelihood = jax.vmap(gaussian_log_likelihood, in_axes=(None, 0, 0), out_axes=0)
 
         def likelihood_loss(model_params):
@@ -199,19 +228,14 @@ class ProbabilisticEnsembleModel:
 
         # vmap over ensemble
         loss, grads = value_and_grad(likelihood_loss)(params)
-        updates, new_opt_state = update_fn(grads,
-                                           opt_state,
-                                           params=params)
+        updates, new_opt_state = update_fn(grads, opt_state, params=params)
         new_params = optax.apply_updates(params, updates)
         grad_norm = optax.global_norm(grads)
         return new_params, new_opt_state, loss, grad_norm
 
     def train_step(self, x: chex.Array, y: chex.Array) -> [chex.Array, chex.Array]:
         new_params, new_opt_state, loss, grad_norm = self._train_step(
-            params=self.particles,
-            opt_state=self.opt_state,
-            x=x,
-            y=y
+            params=self.particles, opt_state=self.opt_state, x=x, y=y
         )
         self.particles = new_params
         self.opt_state = new_opt_state
@@ -240,12 +264,15 @@ class ProbabilisticEnsembleModel:
 
 
 class FSVGDEnsemble(ProbabilisticEnsembleModel):
-    def __init__(self,
-                 n_prior_particles: int | None = None,
-                 prior_bandwidth: float | None = None,
-                 k_bandwidth: float = 0.1,
-                 initialize_train_fn: bool = True,
-                 *args, **kwargs):
+    def __init__(
+        self,
+        n_prior_particles: int | None = None,
+        prior_bandwidth: float | None = None,
+        k_bandwidth: float = 0.1,
+        initialize_train_fn: bool = True,
+        *args,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs, initialize_train_fn=False)
         n_prior_particles = n_prior_particles or self.num_ensembles
         self.rng, prior_key = jax.random.split(self.rng)
@@ -254,51 +281,54 @@ class FSVGDEnsemble(ProbabilisticEnsembleModel):
         self.k_bandwidth = k_bandwidth
 
         if initialize_train_fn:
+
             def train_step(
-                    params,
-                    opt_state,
-                    x,
-                    y,
-                    prior_particles,
-                    rng,
+                params,
+                opt_state,
+                x,
+                y,
+                prior_particles,
+                rng,
             ):
-                return self._train_fn(predict_fn=self._predict,
-                                      update_fn=self.optimizer.update,
-                                      params=params,
-                                      opt_state=opt_state,
-                                      x=x,
-                                      y=y,
-                                      prior_particles=prior_particles,
-                                      rng=rng,
-                                      prior_bandwidth=self.prior_bandwidth,
-                                      k_bandwidth=self.k_bandwidth,
-                                      )
+                return self._train_fn(
+                    predict_fn=self._predict,
+                    update_fn=self.optimizer.update,
+                    params=params,
+                    opt_state=opt_state,
+                    x=x,
+                    y=y,
+                    prior_particles=prior_particles,
+                    rng=rng,
+                    prior_bandwidth=self.prior_bandwidth,
+                    k_bandwidth=self.k_bandwidth,
+                )
 
             self._train_step = jit(train_step)
 
     def _prior(self, prior_particles, x):
         predictions = self._predict(prior_particles, x)
         altered_predictions = predictions
-        altered_predictions = altered_predictions.at[..., self.output_dim:].set(
-            jnp.log(altered_predictions[..., self.output_dim:] + EPS))
-        var = jax.vmap(lambda x: jnp.cov(x, rowvar=False),
-                       in_axes=-1,
-                       out_axes=-1)(altered_predictions)
+        altered_predictions = altered_predictions.at[..., self.output_dim :].set(
+            jnp.log(altered_predictions[..., self.output_dim :] + EPS)
+        )
+        var = jax.vmap(lambda x: jnp.cov(x, rowvar=False), in_axes=-1, out_axes=-1)(
+            altered_predictions
+        )
         mean = jnp.mean(altered_predictions, axis=0)
         return mean, var
 
     @staticmethod
     def _train_fn(
-            predict_fn,
-            update_fn,
-            params,
-            opt_state,
-            x,
-            y,
-            prior_particles,
-            rng,
-            prior_bandwidth,
-            k_bandwidth
+        predict_fn,
+        update_fn,
+        params,
+        opt_state,
+        x,
+        y,
+        prior_particles,
+        rng,
+        prior_bandwidth,
+        k_bandwidth,
     ):
         # mean_prior, k_prior = self._prior(prior_particles, x)
         rbf = lambda z, v: rbf_kernel(z, v, bandwidth=prior_bandwidth)
@@ -310,8 +340,7 @@ class FSVGDEnsemble(ProbabilisticEnsembleModel):
 
         def fsvgdloss(model_params):
             predictions, pred_vjp = jax.vjp(lambda p: predict_fn(p, x), model_params)
-            k_pred, k_pred_vjp = jax.vjp(
-                lambda x: k_rbf(x, predictions), predictions)
+            k_pred, k_pred_vjp = jax.vjp(lambda x: k_rbf(x, predictions), predictions)
             grad_k = k_pred_vjp(-jnp.ones(k_pred.shape))[0]
 
             def neg_log_post(predictions):
@@ -319,10 +348,9 @@ class FSVGDEnsemble(ProbabilisticEnsembleModel):
                 log_post = gaussian_log_likelihood(y, mean_pred, std_pred)
                 return -log_post.mean()
 
-            likelihood = lambda x, cov_x: \
-                jax.scipy.stats.multivariate_normal.logpdf(x,
-                                                           mean=jnp.zeros(x.shape[0]),
-                                                           cov=cov_x + 1e-4 * jnp.eye(x.shape[0]))
+            likelihood = lambda x, cov_x: jax.scipy.stats.multivariate_normal.logpdf(
+                x, mean=jnp.zeros(x.shape[0]), cov=cov_x + 1e-4 * jnp.eye(x.shape[0])
+            )
             likelihood = jax.vmap(likelihood, in_axes=-1, out_axes=-1)
 
             def neg_log_prior(predictions):
@@ -337,16 +365,15 @@ class FSVGDEnsemble(ProbabilisticEnsembleModel):
                 log_pior = neg_log_prior(predictions)
                 return log_post + log_pior
 
-            log_post, log_posterior_grad = jax.vmap(value_and_grad(neg_total_likelihood, 0))(predictions)
-            stein_grad = (jnp.einsum('ij,jkm', k_pred, log_posterior_grad)
-                          + grad_k)
+            log_post, log_posterior_grad = jax.vmap(
+                value_and_grad(neg_total_likelihood, 0)
+            )(predictions)
+            stein_grad = jnp.einsum("ij,jkm", k_pred, log_posterior_grad) + grad_k
             grad = pred_vjp(stein_grad)[0]
             return log_post.mean(), grad
 
         loss, grads = fsvgdloss(params)
-        updates, new_opt_state = update_fn(grads,
-                                           opt_state,
-                                           params=params)
+        updates, new_opt_state = update_fn(grads, opt_state, params=params)
         new_params = optax.apply_updates(params, updates)
         grad_norm = optax.global_norm(grads)
         return new_params, new_opt_state, loss, grad_norm
@@ -359,7 +386,7 @@ class FSVGDEnsemble(ProbabilisticEnsembleModel):
             x=x,
             y=y,
             prior_particles=self.priors,
-            rng=train_rng
+            rng=train_rng,
         )
         self.particles = new_params
         self.opt_state = new_opt_state
@@ -368,21 +395,20 @@ class FSVGDEnsemble(ProbabilisticEnsembleModel):
 
 class KDEfWGDEnsemble(FSVGDEnsemble):
     def __init__(self, *args, **kwargs):
-        super().__init__(*args,initialize_train_fn=True,
-                                              **kwargs)
+        super().__init__(*args, initialize_train_fn=True, **kwargs)
 
     @staticmethod
     def _train_fn(
-            predict_fn,
-            update_fn,
-            params,
-            opt_state,
-            x,
-            y,
-            prior_particles,
-            rng,
-            prior_bandwidth,
-            k_bandwidth
+        predict_fn,
+        update_fn,
+        params,
+        opt_state,
+        x,
+        y,
+        prior_particles,
+        rng,
+        prior_bandwidth,
+        k_bandwidth,
     ):
         # mean_prior, k_prior = self._prior(prior_particles, x)
         rbf = lambda z, v: rbf_kernel(z, v, bandwidth=prior_bandwidth)
@@ -394,8 +420,7 @@ class KDEfWGDEnsemble(FSVGDEnsemble):
 
         def kdeloss(model_params):
             predictions, pred_vjp = jax.vjp(lambda p: predict_fn(p, x), model_params)
-            k_pred, k_pred_vjp = jax.vjp(
-                lambda x: k_rbf(x, predictions), predictions)
+            k_pred, k_pred_vjp = jax.vjp(lambda x: k_rbf(x, predictions), predictions)
             grad_k = k_pred_vjp(-jnp.ones(k_pred.shape))[0]
 
             def neg_log_post(predictions):
@@ -403,10 +428,9 @@ class KDEfWGDEnsemble(FSVGDEnsemble):
                 log_post = gaussian_log_likelihood(y, mean_pred, std_pred)
                 return -log_post.mean()
 
-            likelihood = lambda x, cov_x: \
-                jax.scipy.stats.multivariate_normal.logpdf(x,
-                                                           mean=jnp.zeros(x.shape[0]),
-                                                           cov=cov_x + 1e-4 * jnp.eye(x.shape[0]))
+            likelihood = lambda x, cov_x: jax.scipy.stats.multivariate_normal.logpdf(
+                x, mean=jnp.zeros(x.shape[0]), cov=cov_x + 1e-4 * jnp.eye(x.shape[0])
+            )
             likelihood = jax.vmap(likelihood, in_axes=-1, out_axes=-1)
 
             def neg_log_prior(predictions):
@@ -421,7 +445,9 @@ class KDEfWGDEnsemble(FSVGDEnsemble):
                 log_pior = neg_log_prior(predictions)
                 return log_post + log_pior
 
-            log_post, log_posterior_grad = jax.vmap(value_and_grad(neg_total_likelihood, 0))(predictions)
+            log_post, log_posterior_grad = jax.vmap(
+                value_and_grad(neg_total_likelihood, 0)
+            )(predictions)
             k_i = jnp.sum(k_pred, axis=1)
             stein_grad = log_posterior_grad + jax.vmap(lambda x, y: x / y)(grad_k, k_i)
             # stein_grad = (jnp.einsum('ij,jkm', k_pred, log_posterior_grad)
@@ -430,9 +456,7 @@ class KDEfWGDEnsemble(FSVGDEnsemble):
             return log_post.mean(), grad
 
         loss, grads = kdeloss(params)
-        updates, new_opt_state = update_fn(grads,
-                                           opt_state,
-                                           params=params)
+        updates, new_opt_state = update_fn(grads, opt_state, params=params)
         new_params = optax.apply_updates(params, updates)
         grad_norm = optax.global_norm(grads)
         return new_params, new_opt_state, loss, grad_norm
@@ -450,16 +474,17 @@ class GPModelParameters(NamedTuple):
 
 @register_pytree_node_class
 class GPModel:
-    def __init__(self,
-                 input_dim: int = 1,
-                 output_dim: int = 1,
-                 seed: int = 0,
-                 lr: float = 0.1,
-                 weight_decay: float = 0.0,
-                 num_train_steps: int = 1000,
-                 min_std: float = 1e-3,
-                 max_std: float = 1e-3,
-                 ):
+    def __init__(
+        self,
+        input_dim: int = 1,
+        output_dim: int = 1,
+        seed: int = 0,
+        lr: float = 0.1,
+        weight_decay: float = 0.0,
+        num_train_steps: int = 1000,
+        min_std: float = 1e-3,
+        max_std: float = 1e-3,
+    ):
         self.input_dim = input_dim
 
         self.rng = jax.random.PRNGKey(seed)
@@ -468,11 +493,19 @@ class GPModel:
 
         self.v_kernel = vmap(self.kernel, in_axes=(0, None, None), out_axes=0)
         self.m_kernel = vmap(self.v_kernel, in_axes=(None, 0, None), out_axes=1)
-        self.m_kernel_multiple_output = vmap(self.m_kernel, in_axes=(None, None, 0), out_axes=0)
-        self.v_kernel_multiple_output = vmap(self.v_kernel, in_axes=(None, None, 0), out_axes=0)
-        self.kernel_multiple_output = vmap(self.kernel, in_axes=(None, None, 0), out_axes=0)
+        self.m_kernel_multiple_output = vmap(
+            self.m_kernel, in_axes=(None, None, 0), out_axes=0
+        )
+        self.v_kernel_multiple_output = vmap(
+            self.v_kernel, in_axes=(None, None, 0), out_axes=0
+        )
+        self.kernel_multiple_output = vmap(
+            self.kernel, in_axes=(None, None, 0), out_axes=0
+        )
 
-        dataset = Dataset(X=jnp.empty((1,) + (input_dim,)), y=jnp.empty((1,) + (output_dim,)))
+        dataset = Dataset(
+            X=jnp.empty((1,) + (input_dim,)), y=jnp.empty((1,) + (output_dim,))
+        )
         self.min_std = min_std
         self.max_std = max_std
         params = self.initialize_parameters(key)
@@ -493,14 +526,20 @@ class GPModel:
         # Inout dimension is state_dim + action_dim, we have one lengthscale for each dimension
         # Ouput dimension is state_dim, because we have one GP per state dimension
         # So we have lengthscales for each state dimension
-        parameters["lengthscale"] = random.normal(key=key, shape=(self.output_dim, cat_input.size))
-        parameters['noise_pseudostd'] = random.normal(key=key, shape=(self.output_dim,)) * self.min_std
+        parameters["lengthscale"] = random.normal(
+            key=key, shape=(self.output_dim, cat_input.size)
+        )
+        parameters["noise_pseudostd"] = (
+            random.normal(key=key, shape=(self.output_dim,)) * self.min_std
+        )
         return parameters
 
     def kernel(self, x, y, params):
         assert x.ndim == y.ndim == 1
         assert params["lengthscale"].shape == x.shape
-        return jnp.exp(- jnp.sum((x - y) ** 2 / make_positive(params["lengthscale"]) ** 2))
+        return jnp.exp(
+            -jnp.sum((x - y) ** 2 / make_positive(params["lengthscale"]) ** 2)
+        )
 
     def tree_flatten(self):
         children = self.parameter_state
@@ -556,7 +595,9 @@ class GPModel:
         self.calculate_calibration_alpha = jax.jit(calculate_calibration_alpha)
 
     def _predict(self, xs, parameter_state: GPModelParameters):
-        return vmap(self._predict_single, in_axes=(0, None))(jnp.atleast_2d(xs), parameter_state)
+        return vmap(self._predict_single, in_axes=(0, None))(
+            jnp.atleast_2d(xs), parameter_state
+        )
 
     def _predict_single(self, x, parameter_state: GPModelParameters):
         assert x.ndim == 1
@@ -564,55 +605,97 @@ class GPModel:
         inputs = parameter_state.dataset.X
 
         # inputs = jnp.concatenate([expanded_xs, us], axis=1)
-        covariance_matrix = self.m_kernel_multiple_output(inputs, inputs, parameter_state.gp_parameter_state)
+        covariance_matrix = self.m_kernel_multiple_output(
+            inputs, inputs, parameter_state.gp_parameter_state
+        )
         # Todo: take care of the noise term
         num_points = covariance_matrix.shape[1]
-        noise_term = jnp.repeat(jnp.eye(num_points)[None, ...], repeats=self.output_dim, axis=0)
-        noise_std = jnp.clip(make_positive(parameter_state.gp_parameter_state['noise_pseudostd'][:, None, None]),
-                             self.min_std, self.max_std)
+        noise_term = jnp.repeat(
+            jnp.eye(num_points)[None, ...], repeats=self.output_dim, axis=0
+        )
+        noise_std = jnp.clip(
+            make_positive(
+                parameter_state.gp_parameter_state["noise_pseudostd"][:, None, None]
+            ),
+            self.min_std,
+            self.max_std,
+        )
         noise_term = noise_std * noise_term
         noisy_covariance_matrix = covariance_matrix + noise_term
 
-        k_x_X = vmap(self.v_kernel, in_axes=(None, None, 0), out_axes=0)(inputs, x,
-                                                                         parameter_state.gp_parameter_state)
+        k_x_X = vmap(self.v_kernel, in_axes=(None, None, 0), out_axes=0)(
+            inputs, x, parameter_state.gp_parameter_state
+        )
         cholesky_tuples = vmap(jax.scipy.linalg.cho_factor)(noisy_covariance_matrix)
 
         # Compute std
-        denoised_var = vmap(jax.scipy.linalg.cho_solve, in_axes=((0, None), 0))((cholesky_tuples[0], False), k_x_X)
-        var = vmap(self.kernel, in_axes=(None, None, 0))(x, x, parameter_state.gp_parameter_state) - vmap(jnp.dot)(
-            k_x_X, denoised_var)
+        denoised_var = vmap(jax.scipy.linalg.cho_solve, in_axes=((0, None), 0))(
+            (cholesky_tuples[0], False), k_x_X
+        )
+        var = vmap(self.kernel, in_axes=(None, None, 0))(
+            x, x, parameter_state.gp_parameter_state
+        ) - vmap(jnp.dot)(k_x_X, denoised_var)
         std = jnp.sqrt(var)
 
         # Compute mean
-        denoised_mean = vmap(jax.scipy.linalg.cho_solve, in_axes=((0, None), 1))((cholesky_tuples[0], False), output)
+        denoised_mean = vmap(jax.scipy.linalg.cho_solve, in_axes=((0, None), 1))(
+            (cholesky_tuples[0], False), output
+        )
         mean = vmap(jnp.dot)(k_x_X, denoised_mean)
 
-        return mean, std, mean, std + jnp.clip(make_positive(parameter_state.gp_parameter_state['noise_pseudostd']),
-                                                             self.min_std, self.max_std)
+        return (
+            mean,
+            std,
+            mean,
+            std
+            + jnp.clip(
+                make_positive(parameter_state.gp_parameter_state["noise_pseudostd"]),
+                self.min_std,
+                self.max_std,
+            ),
+        )
 
     def loss(self, params, data: Dataset, key=None):
         assert data.X.ndim == 2 and data.y.ndim == 2
-        assert data.X.shape[0] == data.y.shape[0] and data.X.shape[1] == self.input_dim and data.y.shape[
-            1] == self.output_dim
+        assert (
+            data.X.shape[0] == data.y.shape[0]
+            and data.X.shape[1] == self.input_dim
+            and data.y.shape[1] == self.output_dim
+        )
         num_points = data.X.shape[0]
 
         inputs = data.X
 
         covariance_matrix = self.m_kernel_multiple_output(inputs, inputs, params)
         # Todo: here we need to add noise term
-        noise_term = jnp.repeat(jnp.eye(num_points)[None, ...], repeats=self.output_dim, axis=0)
-        noise_std = jnp.clip(make_positive(params['noise_pseudostd'][:, None, None]),
-                             self.min_std, self.max_std)
+        noise_term = jnp.repeat(
+            jnp.eye(num_points)[None, ...], repeats=self.output_dim, axis=0
+        )
+        noise_std = jnp.clip(
+            make_positive(params["noise_pseudostd"][:, None, None]),
+            self.min_std,
+            self.max_std,
+        )
         noise_term = noise_std * noise_term
         noisy_covariance_matrix = covariance_matrix + noise_term
 
-        log_pdf = vmap(multivariate_normal.logpdf, in_axes=(1, None, 0))(data.y, jnp.zeros(num_points, ),
-                                                                         noisy_covariance_matrix)
-        return - jnp.sum(log_pdf)
+        log_pdf = vmap(multivariate_normal.logpdf, in_axes=(1, None, 0))(
+            data.y,
+            jnp.zeros(
+                num_points,
+            ),
+            noisy_covariance_matrix,
+        )
+        return -jnp.sum(log_pdf)
 
     @partial(jit, static_argnums=0)
-    def _step_jit(self, opt_state: optax.OptState, param_vec_stack: jnp.array, data: Dataset,
-                  key: jax.random.PRNGKey, ):
+    def _step_jit(
+        self,
+        opt_state: optax.OptState,
+        param_vec_stack: jnp.array,
+        data: Dataset,
+        key: jax.random.PRNGKey,
+    ):
         loss, grads = jax.value_and_grad(self.loss)(param_vec_stack, data, key)
         updates, opt_state = self.tx.update(grads, opt_state, param_vec_stack)
         param_vec_stack = optax.apply_updates(param_vec_stack, updates)
@@ -627,12 +710,12 @@ class GPModel:
 
         def train_step(carry, ins):
             opt_state, params, subkey = carry[0], carry[1], carry[2]
-            new_opt_state, new_params, loss = self._step_jit(opt_state, params, data, subkey)
+            new_opt_state, new_params, loss = self._step_jit(
+                opt_state, params, data, subkey
+            )
             outs = [loss]
             key, subkey = random.split(subkey, 2)
-            carry = [
-                new_opt_state, new_params, key, carry[-1] + 1
-            ]
+            carry = [new_opt_state, new_params, key, carry[-1] + 1]
             return carry, outs
 
         carry = [opt_state, params, subkey, 0]

@@ -16,14 +16,15 @@ from opax.utils.utils import gaussian_log_likelihood, sample_normal_dist
 def mse(y: chex.Array, pred: chex.Array) -> chex.Array:
     return jnp.mean(jnp.square(y - pred))
 
+
 class SamplingType:
-    name: str = 'TS1'
-    name_types: tuple[str] = \
-        ('All', 'DS', 'TS1', 'TSInf', 'mean')
+    name: str = "TS1"
+    name_types: tuple[str] = ("All", "DS", "TS1", "TSInf", "mean")
 
     def set_type(self, name):
-        assert name in self.name_types, \
-            'name must be in ' + ' '.join(map(str, self.name_types))
+        assert name in self.name_types, "name must be in " + " ".join(
+            map(str, self.name_types)
+        )
 
         self.name = name
 
@@ -36,39 +37,32 @@ def sample(predictions: chex.Array, idx: chex.Array, s_rng: jax.Array):
     :return:
     """
     pred = predictions[idx]
-    mu, sig = jnp.split(pred,
-                        2,
-                        axis=-1
-                        )
+    mu, sig = jnp.split(pred, 2, axis=-1)
 
-    sampled_obs = sample_normal_dist(
-        mu,
-        sig,
-        s_rng
-    )
+    sampled_obs = sample_normal_dist(mu, sig, s_rng)
     return sampled_obs
 
 
 class BayesianDynamicsModel(DynamicsModel):
-
-    def __init__(self,
-                 obs_dim: int,
-                 act_dim: int,
-                 reward_model: Any,
-                 model_class: str = "ProbabilisticEnsembleModel",
-                 num_ensemble: int = 10,
-                 hidden_dim: int = 256,
-                 num_layers: int = 2,
-                 activation: str = "swish",
-                 lr: float = 1e-3,
-                 weight_decay: float = 1e-4,
-                 sig_min: float = 1e-3,
-                 sig_max: float = 1e3,
-                 deterministic: bool = False,
-                 seed: int = 0,
-                 *args,
-                 **kwargs
-                 ):
+    def __init__(
+        self,
+        obs_dim: int,
+        act_dim: int,
+        reward_model: Any,
+        model_class: str = "ProbabilisticEnsembleModel",
+        num_ensemble: int = 10,
+        hidden_dim: int = 256,
+        num_layers: int = 2,
+        activation: str = "swish",
+        lr: float = 1e-3,
+        weight_decay: float = 1e-4,
+        sig_min: float = 1e-3,
+        sig_max: float = 1e3,
+        deterministic: bool = False,
+        seed: int = 0,
+        *args,
+        **kwargs,
+    ):
         """
 
         :param obs_dim: int, flat observation dimension
@@ -96,7 +90,9 @@ class BayesianDynamicsModel(DynamicsModel):
         elif model_class == "fSVGDEnsemble":
             model_cls = FSVGDEnsemble
         else:
-            assert False, "Model class must be ProbabilisticEnsembleModel or fSVGDEnsemble."
+            assert False, (
+                "Model class must be ProbabilisticEnsembleModel or fSVGDEnsemble."
+            )
 
         obs_dim = int(obs_dim)
         act_dim = int(act_dim)
@@ -123,13 +119,15 @@ class BayesianDynamicsModel(DynamicsModel):
 
     def _init_fn(self):
         """Defines basic functions for model and jits them."""
-        def predict(parameters,
-                    obs,
-                    action,
-                    rng,
-                    sampling_idx=self.sampling_idx,
-                    model_props: ModelProperties = default_model_properties,
-                    ):
+
+        def predict(
+            parameters,
+            obs,
+            action,
+            rng,
+            sampling_idx=self.sampling_idx,
+            model_props: ModelProperties = default_model_properties,
+        ):
             return self._predict(
                 predict_fn=self.model._predict,
                 parameters=parameters,
@@ -146,12 +144,12 @@ class BayesianDynamicsModel(DynamicsModel):
         self.predict = jax.jit(predict)
 
         def evaluate(
-                parameters,
-                obs,
-                action,
-                rng,
-                sampling_idx=self.sampling_idx,
-                model_props: ModelProperties = default_model_properties,
+            parameters,
+            obs,
+            action,
+            rng,
+            sampling_idx=self.sampling_idx,
+            model_props: ModelProperties = default_model_properties,
         ):
             return self._evaluate(
                 pred_fn=self.predict,
@@ -167,12 +165,12 @@ class BayesianDynamicsModel(DynamicsModel):
         self.evaluate = jax.jit(evaluate)
 
         def _train_step(
-                tran: Transition,
-                model_params,
-                model_opt_state,
-                val: Transition | None = None,
-                *args,
-                **kwargs,
+            tran: Transition,
+            model_params,
+            model_opt_state,
+            val: Transition | None = None,
+            *args,
+            **kwargs,
         ):
             return self._train(
                 train_fn=self.model._train_step,
@@ -187,9 +185,9 @@ class BayesianDynamicsModel(DynamicsModel):
         self._train_step = jax.jit(_train_step)
 
         def _predict_raw(
-                parameters,
-                tran: Transition,
-                model_props: ModelProperties = default_model_properties,
+            parameters,
+            tran: Transition,
+            model_props: ModelProperties = default_model_properties,
         ):
             return self._predict_raw(
                 predict_fn=self.model._predict,
@@ -205,19 +203,15 @@ class BayesianDynamicsModel(DynamicsModel):
         self.sampling_type.set_type(name)
 
     def set_sampling_idx(self, idx):
-        self.sampling_idx = jnp.clip(
-            idx,
-            0,
-            self.model.num_ensembles
-        )
+        self.sampling_idx = jnp.clip(idx, 0, self.model.num_ensembles)
 
     @staticmethod
     def _predict_raw(
-            predict_fn: Callable,
-            parameters: PyTree,
-            tran: Transition,
-            model_props: ModelProperties = default_model_properties,
-            pred_diff: bool = 1,
+        predict_fn: Callable,
+        parameters: PyTree,
+        tran: Transition,
+        model_props: ModelProperties = default_model_properties,
+        pred_diff: bool = 1,
     ) -> [chex.Array, chex.Array]:
         """
         :param predict_fn: Callable, forward pass through the dynamics model
@@ -245,23 +239,24 @@ class BayesianDynamicsModel(DynamicsModel):
         next_obs_tot = predict_fn(parameters, obs_action)
         mean, std = jnp.split(next_obs_tot, 2, axis=-1)
         # unnormalize predictions
-        next_obs_mean = mean * scale_out + bias_out + pred_diff * obs 
-        #pred_diff + obs turns this back into a predicted observation instead of a delta
+        next_obs_mean = mean * scale_out + bias_out + pred_diff * obs
+        # pred_diff + obs turns this back into a predicted observation instead of a delta
         next_obs_std = std * scale_out
         return next_obs_mean, next_obs_std
 
     @staticmethod
-    def _predict(predict_fn: Callable,
-                 parameters: PyTree,
-                 obs: chex.Array,
-                 action: chex.Array,
-                 rng: jax.Array,
-                 sampling_type: SamplingType,
-                 num_ensembles: int,
-                 sampling_idx: chex.Array,
-                 model_props: ModelProperties = default_model_properties,
-                 pred_diff: bool = True,
-                 ):
+    def _predict(
+        predict_fn: Callable,
+        parameters: PyTree,
+        obs: chex.Array,
+        action: chex.Array,
+        rng: jax.Array,
+        sampling_type: SamplingType,
+        num_ensembles: int,
+        sampling_idx: chex.Array,
+        model_props: ModelProperties = default_model_properties,
+        pred_diff: bool = True,
+    ):
         """
         :param predict_fn: Callable, prediction function
         :param parameters: PyTree, model parameters
@@ -290,10 +285,9 @@ class BayesianDynamicsModel(DynamicsModel):
         next_obs = next_obs_tot
 
         # predict with the ensembles using either mean, TS1, TSInf or DS
-        sampling_scheme = 'mean' if rng is None \
-            else sampling_type.name
+        sampling_scheme = "mean" if rng is None else sampling_type.name
 
-        if sampling_scheme == 'mean':
+        if sampling_scheme == "mean":
             mean, al_uncertainty = jnp.split(next_obs_tot, 2, axis=-1)
             mean = jnp.mean(mean, axis=0)
             al_uncertainty = jnp.sqrt(jnp.mean(jnp.square(al_uncertainty), axis=0))
@@ -306,30 +300,21 @@ class BayesianDynamicsModel(DynamicsModel):
             else:
                 next_obs = mean
 
-        elif sampling_scheme == 'TS1':
+        elif sampling_scheme == "TS1":
             model_rng, sample_rng = jax.random.split(rng, 2)
             model_idx = jax.random.randint(
-                model_rng,
-                shape=(1,),
-                minval=0,
-                maxval=num_ensembles)
+                model_rng, shape=(1,), minval=0, maxval=num_ensembles
+            )
             model_idx = model_idx.squeeze()
 
-            next_obs = sample(
-                next_obs_tot,
-                model_idx,
-                sample_rng
+            next_obs = sample(next_obs_tot, model_idx, sample_rng)
+        elif sampling_scheme == "TSInf":
+            assert sampling_idx.shape[0] == 1, (
+                "Set sampling indexes size to be particle size"
             )
-        elif sampling_scheme == 'TSInf':
-            assert sampling_idx.shape[0] == 1, \
-                'Set sampling indexes size to be particle size'
-            next_obs = sample(
-                next_obs_tot,
-                sampling_idx,
-                rng
-            )
+            next_obs = sample(next_obs_tot, sampling_idx, rng)
 
-        elif sampling_scheme == 'DS':
+        elif sampling_scheme == "DS":
             mean, std = jnp.split(next_obs_tot, 2, axis=-1)
             obs_mean = jnp.mean(mean, axis=0)
             al_var = jnp.mean(jnp.square(std), axis=0)
@@ -345,9 +330,15 @@ class BayesianDynamicsModel(DynamicsModel):
         return next_obs
 
     @staticmethod
-    def _train(train_fn: Callable, predict_fn: Callable, calibrate_fn: Callable, tran: Transition,
-               model_params: PyTree, model_opt_state: PyTree, val: Transition | None = None) -> \
-            [PyTree, PyTree, chex.Array, ModelSummary]:
+    def _train(
+        train_fn: Callable,
+        predict_fn: Callable,
+        calibrate_fn: Callable,
+        tran: Transition,
+        model_params: PyTree,
+        model_opt_state: PyTree,
+        val: Transition | None = None,
+    ) -> [PyTree, PyTree, chex.Array, ModelSummary]:
         """Train dynamics model and validate"""
         alpha = jnp.ones(tran.obs.shape[-1])
         best_score = jnp.zeros(1)
@@ -367,9 +358,7 @@ class BayesianDynamicsModel(DynamicsModel):
             val_y = val.next_obs
             y_pred = predict_fn(new_model_params, val_x)
             val_likelihood = jax.vmap(
-                gaussian_log_likelihood,
-                in_axes=(None, 0, 0),
-                out_axes=0
+                gaussian_log_likelihood, in_axes=(None, 0, 0), out_axes=0
             )
             mean, std = jnp.split(y_pred, 2, axis=-1)
             val_al_std = std.mean()
@@ -419,21 +408,27 @@ class BayesianDynamicsModel(DynamicsModel):
     def init_model_opt_state(self) -> PyTree:
         return self.model.init_optimizer_state
 
-    def update_model(self, model_params: PyTree, model_opt_state: PyTree, alpha: chex.Array | float, model_props):
+    def update_model(
+        self,
+        model_params: PyTree,
+        model_opt_state: PyTree,
+        alpha: chex.Array | float,
+        model_props,
+    ):
         self.model_props = super().update_model(alpha, model_props)
         self.model.particles = model_params
         self.model.opt_state = model_opt_state
 
     @staticmethod
     def _evaluate(
-            pred_fn: Callable,
-            reward_fn: Callable,
-            parameters: PyTree,
-            obs: chex.Array,
-            action: chex.Array,
-            rng: jax.Array,
-            sampling_idx: chex.Array,
-            model_props: ModelProperties = default_model_properties
+        pred_fn: Callable,
+        reward_fn: Callable,
+        parameters: PyTree,
+        obs: chex.Array,
+        action: chex.Array,
+        rng: jax.Array,
+        sampling_idx: chex.Array,
+        model_props: ModelProperties = default_model_properties,
     ) -> [chex.Array, chex.Array]:
         """Predict the next state and reward."""
         model_rng = None
@@ -451,4 +446,3 @@ class BayesianDynamicsModel(DynamicsModel):
         )
         reward = reward_fn(obs, action, next_obs, reward_rng)
         return next_obs, reward
-        

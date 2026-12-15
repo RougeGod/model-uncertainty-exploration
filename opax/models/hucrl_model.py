@@ -19,26 +19,14 @@ def sample(predictions, idx, s_rng):
     :return:
     """
     pred = predictions[idx]
-    mu, sig = jnp.split(pred,
-                        2,
-                        axis=-1
-                        )
+    mu, sig = jnp.split(pred, 2, axis=-1)
 
-    sampled_obs = sample_normal_dist(
-        mu,
-        sig,
-        s_rng
-    )
+    sampled_obs = sample_normal_dist(mu, sig, s_rng)
     return sampled_obs
 
 
 class HUCRLModel(BayesianDynamicsModel):
-
-    def __init__(self,
-                 beta: float = 1.0,
-                 *args,
-                 **kwargs
-                 ):
+    def __init__(self, beta: float = 1.0, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
         self.beta = beta
@@ -48,13 +36,14 @@ class HUCRLModel(BayesianDynamicsModel):
 
         super()._init_fn()
 
-        def predict(parameters,
-                    obs,
-                    action,
-                    rng,
-                    model_props: ModelProperties = default_model_properties,
-                    sampling_idx: int | None = None,
-                    ):
+        def predict(
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
+        ):
             return self._predict(
                 predict_fn=self.model._predict,
                 parameters=parameters,
@@ -72,13 +61,14 @@ class HUCRLModel(BayesianDynamicsModel):
 
         self.predict = jax.jit(predict)
 
-        def predict_with_mean(parameters,
-                              obs,
-                              action,
-                              rng,
-                              model_props: ModelProperties = default_model_properties,
-                              sampling_idx: int | None = None,
-                              ):
+        def predict_with_mean(
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
+        ):
             return self._predict(
                 predict_fn=self.model._predict,
                 parameters=parameters,
@@ -97,12 +87,12 @@ class HUCRLModel(BayesianDynamicsModel):
         self.predict_with_mean = jax.jit(predict_with_mean)
 
         def evaluate_for_exploration(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int | None = None,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
         ):
             return self._evaluate(
                 pred_fn=self.predict,
@@ -119,12 +109,12 @@ class HUCRLModel(BayesianDynamicsModel):
         self.evaluate_for_exploration = jax.jit(evaluate_for_exploration)
 
         def evaluate(
-                parameters,
-                obs,
-                action,
-                rng,
-                model_props: ModelProperties = default_model_properties,
-                sampling_idx: int | None = None,
+            parameters,
+            obs,
+            action,
+            rng,
+            model_props: ModelProperties = default_model_properties,
+            sampling_idx: int | None = None,
         ):
             return self._evaluate(
                 pred_fn=self.predict_with_mean,
@@ -141,12 +131,12 @@ class HUCRLModel(BayesianDynamicsModel):
         self.evaluate = jax.jit(evaluate)
 
         def _train_step(
-                tran: Transition,
-                model_params,
-                model_opt_state,
-                val: Transition | None = None,
-                *args,
-                **kwargs,
+            tran: Transition,
+            model_params,
+            model_opt_state,
+            val: Transition | None = None,
+            *args,
+            **kwargs,
         ):
             return self._train(
                 train_fn=self.model._train_step,
@@ -161,19 +151,20 @@ class HUCRLModel(BayesianDynamicsModel):
         self._train_step = jax.jit(_train_step)
 
     @staticmethod
-    def _predict(predict_fn: Callable,
-                 parameters: PyTree,
-                 act_dim: int,
-                 obs: chex.Array,
-                 action: chex.Array,
-                 rng: jax.Array,
-                 num_ensembles: int,
-                 beta: float,
-                 model_props: ModelProperties = default_model_properties,
-                 pred_diff: bool = 1,
-                 use_optimism: bool = 1,
-                 sampling_idx: int | None = None,
-                 ):
+    def _predict(
+        predict_fn: Callable,
+        parameters: PyTree,
+        act_dim: int,
+        obs: chex.Array,
+        action: chex.Array,
+        rng: jax.Array,
+        num_ensembles: int,
+        beta: float,
+        model_props: ModelProperties = default_model_properties,
+        pred_diff: bool = 1,
+        use_optimism: bool = 1,
+        sampling_idx: int | None = None,
+    ):
         """predict with optimism."""
         alpha = model_props.alpha
         bias_obs = model_props.bias_obs
@@ -185,7 +176,9 @@ class HUCRLModel(BayesianDynamicsModel):
         act, eta = jnp.split(action, axis=-1, indices_or_sections=[act_dim])
         transformed_obs = (obs - bias_obs) / scale_obs
         transformed_act = (act - bias_act) / scale_act
-        obs_action = jnp.concatenate([transformed_obs, transformed_act], axis=-1) #normalized obs/action concatenation
+        obs_action = jnp.concatenate(
+            [transformed_obs, transformed_act], axis=-1
+        )  # normalized obs/action concatenation
         next_obs_tot = predict_fn(parameters, obs_action)
         mean, std = jnp.split(next_obs_tot, 2, axis=-1)
 
@@ -194,10 +187,14 @@ class HUCRLModel(BayesianDynamicsModel):
             next_obs = jnp.mean(mean, axis=0)
 
         else:
+
             def get_epistemic_estimate(mean, std, eta, rng):
                 next_obs_eps_std = alpha * jnp.std(mean, axis=0)
                 al_uncertainty = jnp.sqrt(jnp.mean(jnp.square(std), axis=0))
-                next_state_mean = jnp.mean(mean, axis=0) + beta * next_obs_eps_std * eta * use_optimism
+                next_state_mean = (
+                    jnp.mean(mean, axis=0)
+                    + beta * next_obs_eps_std * eta * use_optimism
+                )
                 next_obs = sample_normal_dist(
                     next_state_mean,
                     al_uncertainty,
@@ -221,15 +218,15 @@ class HUCRLModel(BayesianDynamicsModel):
 
     @staticmethod
     def _evaluate(
-            pred_fn: Callable,
-            reward_fn: Callable,
-            act_dim: int,
-            parameters: PyTree,
-            obs: chex.Array,
-            action: chex.Array,
-            rng: jax.Array,
-            model_props: ModelProperties = default_model_properties,
-            sampling_idx: int | None = None,
+        pred_fn: Callable,
+        reward_fn: Callable,
+        act_dim: int,
+        parameters: PyTree,
+        obs: chex.Array,
+        action: chex.Array,
+        rng: jax.Array,
+        model_props: ModelProperties = default_model_properties,
+        sampling_idx: int | None = None,
     ):
         """Predict next state with optimism and obtain the next reward."""
         model_rng = None

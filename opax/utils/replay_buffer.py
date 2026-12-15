@@ -10,16 +10,22 @@ from flax import struct
 EPS = 1e-8
 
 
-def identity_transform(obs: chex.Array, action: chex.Array | None = None, next_state: chex.Array | None = None) \
-        -> [chex.Array, chex.Array | None, chex.Array | None]:
+def identity_transform(
+    obs: chex.Array,
+    action: chex.Array | None = None,
+    next_state: chex.Array | None = None,
+) -> [chex.Array, chex.Array | None, chex.Array | None]:
     return obs, action, next_state
 
 
-def inverse_identitiy_transform(transformed_obs: chex.Array, transformed_action: chex.Array | None = None,
-                                transformed_next_state: chex.Array | None = None) -> [chex.Array,
-                                                                                         chex.Array | None,
-                                                                                         chex.Array | None]:
-    return identity_transform(transformed_obs, transformed_action, transformed_next_state)
+def inverse_identitiy_transform(
+    transformed_obs: chex.Array,
+    transformed_action: chex.Array | None = None,
+    transformed_next_state: chex.Array | None = None,
+) -> [chex.Array, chex.Array | None, chex.Array | None]:
+    return identity_transform(
+        transformed_obs, transformed_action, transformed_next_state
+    )
 
 
 @struct.dataclass
@@ -40,7 +46,7 @@ class Transition:
             action=self.action.reshape(dim_1, dim_2, -1),
             next_obs=self.next_obs.reshape(dim_1, dim_2, -1),
             reward=self.reward.reshape(dim_1, dim_2, -1),
-            done=self.done.reshape(dim_1, dim_2, -1)
+            done=self.done.reshape(dim_1, dim_2, -1),
         )
         return tran
 
@@ -76,16 +82,20 @@ def merge_transitions(tran_a: Transition, tran_b: Transition, axis=0):
         done,
     )
 
+
 def mask_out_resets(transitions):
-    #drop every done transition wherever it is: step_env lays transitions out env by env,
-    #so with n_envs > 1 the auto-reset transitions are spread through the batch, not at the end
+    # drop every done transition wherever it is: step_env lays transitions out env by env,
+    # so with n_envs > 1 the auto-reset transitions are spread through the batch, not at the end
     keep = ~jnp.asarray(transitions.done).reshape(-1).astype(bool)
-    return transition_to_jax(Transition(transitions.obs[keep],
-                             transitions.action[keep],
-                             transitions.next_obs[keep],
-                             transitions.reward[keep],
-                             transitions.done[keep]))
-    
+    return transition_to_jax(
+        Transition(
+            transitions.obs[keep],
+            transitions.action[keep],
+            transitions.next_obs[keep],
+            transitions.reward[keep],
+            transitions.done[keep],
+        )
+    )
 
 
 def transition_to_jax(tran: Transition):
@@ -108,10 +118,11 @@ class Normalizer:
         new_size = x.shape[0]
         total_size = new_size + self.size
         new_mean = (self.mean * self.size + np.sum(x, axis=0)) / total_size
-        new_s_n = np.square(self.std) * self.size + np.sum(np.square(x - new_mean),
-                                                           axis=0
-                                                           ) + self.size * np.square(self.mean -
-                                                                                     new_mean)
+        new_s_n = (
+            np.square(self.std) * self.size
+            + np.sum(np.square(x - new_mean), axis=0)
+            + self.size * np.square(self.mean - new_mean)
+        )
 
         new_var = new_s_n / total_size
         # new_var = (np.square(self.std)+np.square(self.mean))*self.size + \
@@ -130,14 +141,15 @@ class Normalizer:
 
 
 class ReplayBuffer:
-    def __init__(self,
-                 obs_shape: tuple,
-                 action_shape: tuple,
-                 max_size: int = int(1e6),
-                 normalize: bool = False,
-                 action_normalize: bool = False,
-                 learn_deltas: bool = True
-                 ):
+    def __init__(
+        self,
+        obs_shape: tuple,
+        action_shape: tuple,
+        max_size: int = int(1e6),
+        normalize: bool = False,
+        action_normalize: bool = False,
+        learn_deltas: bool = True,
+    ):
         self.max_size = max_size
         self.current_ptr = 0
         self.size = 0
@@ -145,8 +157,18 @@ class ReplayBuffer:
         self.action_shape = action_shape
         self.normalize = normalize
         self.learn_deltas = learn_deltas
-        self.obs, self.action, self.next_obs, self.reward, self.done = None, None, None, None, None
-        self.state_normalizer, self.action_normalizer, self.reward_normalizer = None, None, None
+        self.obs, self.action, self.next_obs, self.reward, self.done = (
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        self.state_normalizer, self.action_normalizer, self.reward_normalizer = (
+            None,
+            None,
+            None,
+        )
         self.next_state_normalizer = None
         self.action_normalize = action_normalize
         self.reset()
@@ -182,7 +204,9 @@ class ReplayBuffer:
             if self.action_normalize:
                 self.action_normalizer.update(self.action[idx_range])
             if self.learn_deltas:
-                self.next_state_normalizer.update(self.next_obs[idx_range] - self.obs[idx_range])
+                self.next_state_normalizer.update(
+                    self.next_obs[idx_range] - self.obs[idx_range]
+                )
             else:
                 self.next_state_normalizer = deepcopy(self.state_normalizer)
             self.reward_normalizer.update(self.reward[idx_range])
@@ -207,8 +231,8 @@ class ReplayBuffer:
 
     def get_full_normalized_data(self) -> Transition:
         """Return all (normalized) data"""
-        obs = jnp.asarray(self.obs[:self.size])
-        next_state = jnp.asarray(self.next_obs[:self.size])
+        obs = jnp.asarray(self.obs[: self.size])
+        next_state = jnp.asarray(self.next_obs[: self.size])
         if self.learn_deltas:
             next_state = self.next_state_normalizer.normalize(next_state - obs)
         else:
@@ -216,10 +240,10 @@ class ReplayBuffer:
 
         return Transition(
             self.state_normalizer.normalize(obs),
-            self.action_normalizer.normalize(jnp.asarray(self.action[:self.size])),
+            self.action_normalizer.normalize(jnp.asarray(self.action[: self.size])),
             next_state,
-            self.reward_normalizer.normalize(jnp.asarray(self.reward[:self.size])),
-            jnp.asarray(self.done[:self.size]),
+            self.reward_normalizer.normalize(jnp.asarray(self.reward[: self.size])),
+            jnp.asarray(self.done[: self.size]),
         )
 
     def reset(self):
@@ -258,7 +282,6 @@ class JaxNormalizer:
             std=std,
             size=size,
         )
-        
 
     @staticmethod
     @jax.jit
@@ -266,10 +289,11 @@ class JaxNormalizer:
         new_size = x.shape[0]
         total_size = new_size + state.size
         new_mean = (state.mean * state.size + jnp.sum(x, axis=0)) / total_size
-        new_s_n = jnp.square(state.std) * state.size + jnp.sum(jnp.square(x - new_mean),
-                                                               axis=0
-                                                               ) + state.size * jnp.square(state.mean -
-                                                                                           new_mean)
+        new_s_n = (
+            jnp.square(state.std) * state.size
+            + jnp.sum(jnp.square(x - new_mean), axis=0)
+            + state.size * jnp.square(state.mean - new_mean)
+        )
         new_var = new_s_n / total_size
         new_std = jnp.sqrt(new_var)
         mean = new_mean
@@ -300,16 +324,17 @@ class BufferState:
 
 
 class JaxReplayBuffer:
-    def __init__(self,
-                 obs_shape: tuple,
-                 action_shape: tuple,
-                 max_size: int = int(1e6),
-                 normalize: bool = False,
-                 action_normalize: bool = False,
-                 learn_deltas: bool = True,
-                 *args,
-                 **kwargs,
-                 ):
+    def __init__(
+        self,
+        obs_shape: tuple,
+        action_shape: tuple,
+        max_size: int = int(1e6),
+        normalize: bool = False,
+        action_normalize: bool = False,
+        learn_deltas: bool = True,
+        *args,
+        **kwargs,
+    ):
         self.max_size = max_size
         self.obs_shape = obs_shape
         self.action_shape = action_shape
@@ -317,7 +342,11 @@ class JaxReplayBuffer:
         self.learn_deltas = learn_deltas
 
         # self.obs, self.action, self.next_obs, self.reward, self.done = None, None, None, None, None
-        self.state_normalizer, self.action_normalizer, self.reward_normalizer = None, None, None
+        self.state_normalizer, self.action_normalizer, self.reward_normalizer = (
+            None,
+            None,
+            None,
+        )
         self.next_state_normalizer = None
         self.action_normalize = action_normalize
         _ = self.reset()
@@ -365,11 +394,17 @@ class JaxReplayBuffer:
         size = transition.shape[0]
         start = state.current_ptr
         roll = jnp.minimum(0, self.max_size - start - size)
-        roll_fn = lambda x: jax.lax.cond(roll, lambda: jnp.roll(x, roll, axis=0), lambda: x)
+        roll_fn = lambda x: jax.lax.cond(
+            roll, lambda: jnp.roll(x, roll, axis=0), lambda: x
+        )
         tran = jax.tree_util.tree_map(lambda x: roll_fn(x), state.tran)
         position = start + roll
-        update_fn = lambda data, update: jax.lax.dynamic_update_slice_in_dim(data, update, position, axis=0)
-        new_tran = jax.tree_util.tree_map(lambda x, y: update_fn(x, y), tran, transition)
+        update_fn = lambda data, update: jax.lax.dynamic_update_slice_in_dim(
+            data, update, position, axis=0
+        )
+        new_tran = jax.tree_util.tree_map(
+            lambda x, y: update_fn(x, y), tran, transition
+        )
         current_ptr = (position + size) % self.max_size  # end % self.max_size
         size = jnp.minimum(state.size + size, self.max_size)
         state_normalizer_state = state.state_normalizer_state
@@ -377,17 +412,23 @@ class JaxReplayBuffer:
         reward_normalizer_state = state.reward_normalizer_state
         next_state_normalizer_state = state.next_state_normalizer_state
         if self.normalize:
-            state_normalizer_state = self.state_normalizer.update(transition.obs, state.state_normalizer_state)
+            state_normalizer_state = self.state_normalizer.update(
+                transition.obs, state.state_normalizer_state
+            )
             if self.action_normalize:
-                action_normalizer_state = self.action_normalizer.update(transition.action,
-                                                                        state.action_normalizer_state)
+                action_normalizer_state = self.action_normalizer.update(
+                    transition.action, state.action_normalizer_state
+                )
             if self.learn_deltas:
-                next_state_normalizer_state = self.next_state_normalizer.update(transition.next_obs - transition.obs,
-                                                                                state.next_state_normalizer_state)
+                next_state_normalizer_state = self.next_state_normalizer.update(
+                    transition.next_obs - transition.obs,
+                    state.next_state_normalizer_state,
+                )
             else:
                 next_state_normalizer_state = state_normalizer_state
-            reward_normalizer_state = self.reward_normalizer.update(transition.reward,
-                                                                    state.reward_normalizer_state)
+            reward_normalizer_state = self.reward_normalizer.update(
+                transition.reward, state.reward_normalizer_state
+            )
         return BufferState(
             state_normalizer_state=state_normalizer_state,
             action_normalizer_state=action_normalizer_state,
@@ -399,20 +440,34 @@ class JaxReplayBuffer:
         )
 
     @functools.partial(jax.jit, static_argnums=(0, 3))
-    def sample(self, rng: jax.Array, state: BufferState, batch_size: int = 256) -> Transition:
+    def sample(
+        self, rng: jax.Array, state: BufferState, batch_size: int = 256
+    ) -> Transition:
         ind = jax.random.randint(rng, (batch_size,), 0, state.size)
-        sampled_tran = jax.tree_util.tree_map(lambda x: jnp.take(x, ind, axis=0, mode='wrap'), state.tran)
+        sampled_tran = jax.tree_util.tree_map(
+            lambda x: jnp.take(x, ind, axis=0, mode="wrap"), state.tran
+        )
         if self.learn_deltas:
             next_state = sampled_tran.next_obs - sampled_tran.obs
-            next_state = self.next_state_normalizer.normalize(next_state, state.next_state_normalizer_state)
+            next_state = self.next_state_normalizer.normalize(
+                next_state, state.next_state_normalizer_state
+            )
         else:
-            next_state = self.state_normalizer.normalize(sampled_tran.next_obs, state.state_normalizer_state)
+            next_state = self.state_normalizer.normalize(
+                sampled_tran.next_obs, state.state_normalizer_state
+            )
         return Transition(
-            self.state_normalizer.normalize(sampled_tran.obs, state.state_normalizer_state),
-            self.action_normalizer.normalize(sampled_tran.action, state.action_normalizer_state),
+            self.state_normalizer.normalize(
+                sampled_tran.obs, state.state_normalizer_state
+            ),
+            self.action_normalizer.normalize(
+                sampled_tran.action, state.action_normalizer_state
+            ),
             next_state,
-            self.reward_normalizer.normalize(sampled_tran.reward, state.reward_normalizer_state),
-            sampled_tran.done
+            self.reward_normalizer.normalize(
+                sampled_tran.reward, state.reward_normalizer_state
+            ),
+            sampled_tran.done,
         )
 
     # def get_full_normalized_data(self, state: BufferState):
@@ -440,13 +495,12 @@ class JaxReplayBuffer:
         return self.initialize_buffer_state()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     obs_shape = (2,)
     action_shape = (1,)
 
     buffer = JaxReplayBuffer(obs_shape, action_shape, normalize=True)
     initial_state = buffer.initialize_buffer_state()
-
 
     def step(carry, ins):
         state = carry[0]
@@ -466,12 +520,11 @@ if __name__ == '__main__':
         sample = buffer.sample(rng=sample_rng, state=next_state, batch_size=10)
         carry = [next_state, rng]
         out = []
-        jax.debug.print('sample = {x}', x=sample.obs)
-        jax.debug.print('size = {x}', x=next_state.size)
-        jax.debug.print('obs_std = {x}', x=next_state.state_normalizer_state.std)
-        jax.debug.print('obs_mean = {x}', x=next_state.state_normalizer_state.mean)
+        jax.debug.print("sample = {x}", x=sample.obs)
+        jax.debug.print("size = {x}", x=next_state.size)
+        jax.debug.print("obs_std = {x}", x=next_state.state_normalizer_state.std)
+        jax.debug.print("obs_mean = {x}", x=next_state.state_normalizer_state.mean)
         return carry, out
-
 
     carry = [initial_state, jax.random.PRNGKey(0)]
     carry, outs = jax.lax.scan(step, carry, xs=None, length=10)

@@ -1,4 +1,3 @@
-
 import chex
 import jax.numpy as jnp
 import jax.random
@@ -23,24 +22,25 @@ class ModelSummary:
 
     def dict(self):
         return {
-            'model_likelihood': self.model_likelihood.item(),
-            'grad_norm': self.grad_norm.item(),
-            'val_logl': self.val_logl.item(),
-            'val_mse': self.val_mse.item(),
-            'val_al_std': self.val_al_std.item(),
-            'val_eps_std': self.val_eps_std.item(),
-            'calibration_alpha': self.calibration_alpha.item(),
-            'calibration_error': self.calibration_error.item(),
+            "model_likelihood": self.model_likelihood.item(),
+            "grad_norm": self.grad_norm.item(),
+            "val_logl": self.val_logl.item(),
+            "val_mse": self.val_mse.item(),
+            "val_al_std": self.val_al_std.item(),
+            "val_eps_std": self.val_eps_std.item(),
+            "calibration_alpha": self.calibration_alpha.item(),
+            "calibration_error": self.calibration_error.item(),
         }
 
 
 class DynamicsModel:
-    def __init__(self,
-                 model_props: ModelProperties = default_model_properties,
-                 pred_diff: bool = True,
-                 *args,
-                 **kwargs
-                 ):
+    def __init__(
+        self,
+        model_props: ModelProperties = default_model_properties,
+        pred_diff: bool = True,
+        *args,
+        **kwargs,
+    ):
         self.model_props = model_props
         self.pred_diff = pred_diff
         # by default evaluate for exploration is the same as the evaluate function
@@ -51,33 +51,39 @@ class DynamicsModel:
     def _init_fn(self):
         pass
 
-    def predict(self, obs: chex.Array, action: chex.Array, rng: jax.Array | None = None):
+    def predict(
+        self, obs: chex.Array, action: chex.Array, rng: jax.Array | None = None
+    ):
         pass
 
-    def predict_raw(self,
-                    parameters: PyTree,
-                    tran: Transition,
-                    model_props: ModelProperties = default_model_properties
-                    ):
+    def predict_raw(
+        self,
+        parameters: PyTree,
+        tran: Transition,
+        model_props: ModelProperties = default_model_properties,
+    ):
         pass
 
-    def evaluate(self,
-                 parameters: PyTree,
-                 obs: chex.Array,
-                 action: chex.Array,
-                 rng: jax.Array,
-                 sampling_idx: chex.Array | None = None,
-                 model_props: ModelProperties = default_model_properties
-                 ):
+    def evaluate(
+        self,
+        parameters: PyTree,
+        obs: chex.Array,
+        action: chex.Array,
+        rng: jax.Array,
+        sampling_idx: chex.Array | None = None,
+        model_props: ModelProperties = default_model_properties,
+    ):
         pass
 
-    def _train_step(self,
-                    tran: Transition,
-                    model_params: PyTree = None,
-                    model_opt_state: PyTree = None,
-                    val: Transition | None = None,
-                    *args,
-                    **kwargs):
+    def _train_step(
+        self,
+        tran: Transition,
+        model_params: PyTree = None,
+        model_opt_state: PyTree = None,
+        val: Transition | None = None,
+        *args,
+        **kwargs,
+    ):
         return None, None, None, ModelSummary()
 
     @property
@@ -98,8 +104,9 @@ class DynamicsModel:
 
     @staticmethod
     @jax.jit
-    def update_model(alpha: float | chex.Array,
-                     model_props: ModelProperties) -> ModelProperties:
+    def update_model(
+        alpha: float | chex.Array, model_props: ModelProperties
+    ) -> ModelProperties:
         # update model params and properties
         alpha = convert_to_jax(alpha)
         bias_obs = model_props.bias_obs
@@ -119,14 +126,15 @@ class DynamicsModel:
         )
         return new_model_props
 
-    def set_transforms(self,
-                       bias_obs: jnp.ndarray | float = 0.0,
-                       bias_act: jnp.ndarray | float = 0.0,
-                       bias_out: jnp.ndarray | float = 0.0,
-                       scale_obs: jnp.ndarray | float = 1.0,
-                       scale_act: jnp.ndarray | float = 1.0,
-                       scale_out: jnp.ndarray | float = 1.0,
-                       ):
+    def set_transforms(
+        self,
+        bias_obs: jnp.ndarray | float = 0.0,
+        bias_act: jnp.ndarray | float = 0.0,
+        bias_out: jnp.ndarray | float = 0.0,
+        scale_obs: jnp.ndarray | float = 1.0,
+        scale_act: jnp.ndarray | float = 1.0,
+        scale_out: jnp.ndarray | float = 1.0,
+    ):
         # update transformations for the model
         alpha = self.model_props.alpha
         bias_obs = convert_to_jax(bias_obs)

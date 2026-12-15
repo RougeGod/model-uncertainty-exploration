@@ -1,4 +1,5 @@
 """Generate colored noise. Taken from: https://github.com/felixpatzelt/colorednoise/blob/master/colorednoise.py"""
+
 from collections.abc import Callable
 from functools import partial
 from typing import NamedTuple, Optional
@@ -19,7 +20,9 @@ from opax.utils.utils import sample_trajectories
 
 
 @partial(jax.jit, static_argnums=(0, 1, 3))
-def powerlaw_psd_gaussian(exponent: float, size: int, rng: jax.random.PRNGKey, fmin: float = 0) -> jax.Array:
+def powerlaw_psd_gaussian(
+    exponent: float, size: int, rng: jax.random.PRNGKey, fmin: float = 0
+) -> jax.Array:
     """Gaussian (1/f)**beta noise.
     Based on the algorithm in:
     Timmer, J. and Koenig, M.:
@@ -80,7 +83,7 @@ def powerlaw_psd_gaussian(exponent: float, size: int, rng: jax.random.PRNGKey, f
 
     # Validate / normalise fmin
     if 0 <= fmin <= 0.5:
-        fmin = max(fmin, 1. / samples)  # Low frequency cutoff
+        fmin = max(fmin, 1.0 / samples)  # Low frequency cutoff
     else:
         raise ValueError("fmin must be chosen between 0 and 0.5.")
 
@@ -106,18 +109,14 @@ def powerlaw_psd_gaussian(exponent: float, size: int, rng: jax.random.PRNGKey, f
         return x
 
     s_scale = jax.lax.cond(
-        jnp.logical_and(ix < len(s_scale), ix),
-        cutoff,
-        no_cutoff,
-        s_scale,
-        ix
+        jnp.logical_and(ix < len(s_scale), ix), cutoff, no_cutoff, s_scale, ix
     )
-    s_scale = s_scale ** (-exponent / 2.)
+    s_scale = s_scale ** (-exponent / 2.0)
 
     # Calculate theoretical output standard deviation from scaling
     w = s_scale[1:].copy()
-    w = w.at[-1].set(w[-1] * (1 + (samples % 2)) / 2.)  # correct f = +-0.5
-    sigma = 2 * sqrt(jnp.sum(w ** 2)) / samples
+    w = w.at[-1].set(w[-1] * (1 + (samples % 2)) / 2.0)  # correct f = +-0.5
+    sigma = 2 * sqrt(jnp.sum(w**2)) / samples
 
     # Adjust size to generate one Fourier component per frequency
     size[-1] = len(f)
@@ -143,7 +142,7 @@ def powerlaw_psd_gaussian(exponent: float, size: int, rng: jax.random.PRNGKey, f
     sr = sr.at[..., 0].set(sr[..., 0] * sqrt(2))  # Fix magnitude
 
     # Combine power + corrected phase to Fourier components
-    s = sr + 1J * si
+    s = sr + 1j * si
 
     # Transform to real time series & scale to unit variance
     y = irfft(s, n=samples, axis=-1) / sigma
@@ -153,7 +152,9 @@ def powerlaw_psd_gaussian(exponent: float, size: int, rng: jax.random.PRNGKey, f
 """Generate colored noise."""
 
 
-def powerlaw_psd_gaussian_numpy(exponent: float, size: int, fmin: float = 0, random_state=None):
+def powerlaw_psd_gaussian_numpy(
+    exponent: float, size: int, fmin: float = 0, random_state=None
+):
     """Gaussian (1/f)**beta noise.
     Based on the algorithm in:
     Timmer, J. and Koenig, M.:
@@ -218,7 +219,7 @@ def powerlaw_psd_gaussian_numpy(exponent: float, size: int, fmin: float = 0, ran
 
     # Validate / normalise fmin
     if 0 <= fmin <= 0.5:
-        fmin = max(fmin, 1. / samples)  # Low frequency cutoff
+        fmin = max(fmin, 1.0 / samples)  # Low frequency cutoff
     else:
         raise ValueError("fmin must be chosen between 0 and 0.5.")
 
@@ -227,12 +228,12 @@ def powerlaw_psd_gaussian_numpy(exponent: float, size: int, fmin: float = 0, ran
     ix = npsum(s_scale < fmin)  # Index of the cutoff
     if ix and ix < len(s_scale):
         s_scale[:ix] = s_scale[ix]
-    s_scale = s_scale ** (-exponent / 2.)
+    s_scale = s_scale ** (-exponent / 2.0)
 
     # Calculate theoretical output standard deviation from scaling
     w = s_scale[1:].copy()
-    w[-1] *= (1 + (samples % 2)) / 2.  # correct f = +-0.5
-    sigma = 2 * sqrt(npsum(w ** 2)) / samples
+    w[-1] *= (1 + (samples % 2)) / 2.0  # correct f = +-0.5
+    sigma = 2 * sqrt(npsum(w**2)) / samples
 
     # Adjust size to generate one Fourier component per frequency
     size[-1] = len(f)
@@ -262,7 +263,7 @@ def powerlaw_psd_gaussian_numpy(exponent: float, size: int, fmin: float = 0, ran
     sr[..., 0] *= sqrt(2)  # Fix magnitude
 
     # Combine power + corrected phase to Fourier components
-    s = sr + 1J * si
+    s = sr + 1j * si
 
     # Transform to real time series & scale to unit variance
     y = irfft(s, n=samples, axis=-1) / sigma
@@ -296,6 +297,7 @@ class ICEMHyperparams(NamedTuple):
     alpha_0: initial line search value.
     alpha_min: minimum line search value.
     """
+
     num_samples: int = 500
     num_elites: int = 50
     init_std: float = 0.5
@@ -306,21 +308,23 @@ class ICEMHyperparams(NamedTuple):
 
 
 class ICemTO(DummyPolicyOptimizer):
-    def __init__(self,
-                 horizon: int,
-                 action_dim: tuple,
-                 dynamics_model_list: list,
-                 seed: int = 0,
-                 n_particles: int = 10,
-                 num_samples: int = 500,
-                 num_elites: int = 50,
-                 init_std: float = 0.5,
-                 alpha: float = 0.0,
-                 num_steps: int = 5,
-                 exponent: float = 0.0,
-                 elite_set_fraction: float = 0.3,
-                 *args,
-                 **kwargs):
+    def __init__(
+        self,
+        horizon: int,
+        action_dim: tuple,
+        dynamics_model_list: list,
+        seed: int = 0,
+        n_particles: int = 10,
+        num_samples: int = 500,
+        num_elites: int = 50,
+        init_std: float = 0.5,
+        alpha: float = 0.0,
+        num_steps: int = 5,
+        exponent: float = 0.0,
+        elite_set_fraction: float = 0.3,
+        *args,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.horizon = horizon
         self.n_particles = n_particles
@@ -339,7 +343,9 @@ class ICemTO(DummyPolicyOptimizer):
         assert isinstance(dynamics_model_list, list)
         self.dynamics_model_list = dynamics_model_list
         self.best_sequences = BestSequences(
-            evaluation_sequences=jnp.zeros((len(self.dynamics_model_list),) + self.opt_dim),
+            evaluation_sequences=jnp.zeros(
+                (len(self.dynamics_model_list),) + self.opt_dim
+            ),
             exploration_sequence=jnp.zeros(self.opt_dim),
         )
         self._init_fn()
@@ -348,24 +354,26 @@ class ICemTO(DummyPolicyOptimizer):
         """Initialize optimization functions for each dynamics model."""
         self.optimize_for_eval_fns = []
         for i in range(len(self.dynamics_model_list)):
-            self.optimize_for_eval_fns.append(partial(
-                self._get_action_sequence, model_index=i
-            ))
+            self.optimize_for_eval_fns.append(
+                partial(self._get_action_sequence, model_index=i)
+            )
         self.optimize = self.optimize_for_eval_fns[0]
 
     @partial(jax.jit, static_argnums=(0, 1))
     def _optimize_with_params(
-            self,
-            evaluate_fn: Callable,
-            initial_state: jax.Array,
-            dynamics_params,
-            model_props: ModelProperties = default_model_properties,
-            initial_actions: jax.Array | None = None,
-            key: Optional = None,
-            optimizer_key: Optional = None,
-            sampling_idx: jnp.ndarray | int | None = None,
+        self,
+        evaluate_fn: Callable,
+        initial_state: jax.Array,
+        dynamics_params,
+        model_props: ModelProperties = default_model_properties,
+        initial_actions: jax.Array | None = None,
+        key: Optional = None,
+        optimizer_key: Optional = None,
+        sampling_idx: jnp.ndarray | int | None = None,
     ) -> [chex.Array, chex.Array]:
-        initial_state = jnp.repeat(jnp.expand_dims(initial_state, 0), self.n_particles, 0)
+        initial_state = jnp.repeat(
+            jnp.expand_dims(initial_state, 0), self.n_particles, 0
+        )
         eval_func = lambda seq, x, k: sample_trajectories(
             evaluate_fn=evaluate_fn,
             parameters=dynamics_params,
@@ -386,14 +394,21 @@ class ICemTO(DummyPolicyOptimizer):
                 optimizer_key = jax.random.split(key=key, num=self.n_particles)
                 returns = jax.vmap(get_average_reward)(initial_state, optimizer_key)
             else:
-                returns = jax.vmap(get_average_reward, in_axes=(0, None))(initial_state, key)
+                returns = jax.vmap(get_average_reward, in_axes=(0, None))(
+                    initial_state, key
+                )
             return returns.mean()
 
         if optimizer_key is None:
             optimizer_key = jax.random.PRNGKey(self.seed)
-        get_best_action = lambda best_val, best_seq, val, seq: [val[-1].squeeze(), seq[-1]]
+        get_best_action = lambda best_val, best_seq, val, seq: [
+            val[-1].squeeze(),
+            seq[-1],
+        ]
         get_curr_best_action = lambda best_val, best_seq, val, seq: [best_val, best_seq]
-        num_prev_elites_per_iter = max(int(self.opt_params.elite_set_fraction * self.opt_params.num_elites), 1)
+        num_prev_elites_per_iter = max(
+            int(self.opt_params.elite_set_fraction * self.opt_params.num_elites), 1
+        )
 
         def step(carry, ins):
             key = carry[0]
@@ -404,39 +419,54 @@ class ICemTO(DummyPolicyOptimizer):
             prev_elites = carry[5]
             mu = mu.reshape(-1, 1).squeeze()
             sig = sig.reshape(-1, 1).squeeze()
-            sampling_rng = jax.random.split(key=key, num=self.opt_params.num_samples + 1)
+            sampling_rng = jax.random.split(
+                key=key, num=self.opt_params.num_samples + 1
+            )
             key = sampling_rng[0]
             sampling_rng = sampling_rng[1:]
             opt_size = self.opt_dim[0] * self.opt_dim[1]
             colored_samples = jax.vmap(
-                lambda rng: powerlaw_psd_gaussian(exponent=self.opt_params.exponent, size=opt_size, rng=rng))(
-                sampling_rng)
+                lambda rng: powerlaw_psd_gaussian(
+                    exponent=self.opt_params.exponent, size=opt_size, rng=rng
+                )
+            )(sampling_rng)
             action_samples = mu + colored_samples * sig
             action_samples = jnp.clip(action_samples, max=1, min=-1)
             action_samples = action_samples.reshape((-1,) + self.opt_dim)
             action_samples = jnp.concatenate([action_samples, prev_elites], axis=0)
             values = jax.vmap(sum_rewards)(action_samples)
-            best_elite_idx = jnp.argsort(values, axis=0).squeeze()[-self.opt_params.num_elites:]
+            best_elite_idx = jnp.argsort(values, axis=0).squeeze()[
+                -self.opt_params.num_elites :
+            ]
             elites = action_samples[best_elite_idx]
             elite_values = values[best_elite_idx]
             elite_mean = jnp.mean(elites, axis=0)
             elite_var = jnp.var(elites, axis=0)
-            mean = mu.reshape(self.opt_dim) * self.opt_params.alpha + (1 - self.opt_params.alpha) * elite_mean
-            var = jnp.square(sig.reshape(self.opt_dim)) * self.opt_params.alpha + (
-                        1 - self.opt_params.alpha) * elite_var
+            mean = (
+                mu.reshape(self.opt_dim) * self.opt_params.alpha
+                + (1 - self.opt_params.alpha) * elite_mean
+            )
+            var = (
+                jnp.square(sig.reshape(self.opt_dim)) * self.opt_params.alpha
+                + (1 - self.opt_params.alpha) * elite_var
+            )
             std = jnp.sqrt(var)
             best_elite = elite_values[-1].squeeze()
-            bests = jax.lax.cond(best_val <= best_elite,
-                                 get_best_action,
-                                 get_curr_best_action,
-                                 best_val,
-                                 best_seq,
-                                 elite_values,
-                                 elites)
+            bests = jax.lax.cond(
+                best_val <= best_elite,
+                get_best_action,
+                get_curr_best_action,
+                best_val,
+                best_seq,
+                elite_values,
+                elites,
+            )
             best_val = bests[0]
             best_seq = bests[-1]
             outs = [best_val, best_seq]
-            elite_set = jnp.atleast_2d(elites[-num_prev_elites_per_iter:]).reshape((-1,) + self.opt_dim)
+            elite_set = jnp.atleast_2d(elites[-num_prev_elites_per_iter:]).reshape(
+                (-1,) + self.opt_dim
+            )
             carry = [key, mean, std, best_val, best_seq, elite_set]
             return carry, outs
 
@@ -452,20 +482,22 @@ class ICemTO(DummyPolicyOptimizer):
             optimizer_key = jax.random.PRNGKey(self.seed)
         prev_elites = jnp.zeros((num_prev_elites_per_iter,) + self.opt_dim)
         carry = [optimizer_key, mean, std, best_value, best_sequence, prev_elites]
-        carry, outs = jax.lax.scan(step, carry, xs=None, length=self.opt_params.num_steps)
+        carry, outs = jax.lax.scan(
+            step, carry, xs=None, length=self.opt_params.num_steps
+        )
         return outs[1][-1, ...], outs[0][-1, ...]
 
     def _get_action_sequence(
-            self,
-            model_index: int,
-            dynamics_params: PyTree,
-            obs: chex.Array,
-            best_sequences: BestSequences,
-            key: jax.Array = None,
-            optimizer_key: jax.Array = None,
-            model_props: ModelProperties = default_model_properties,
-            initial_actions: jax.Array | None = None,
-            sampling_idx: jnp.ndarray | int | None = None,
+        self,
+        model_index: int,
+        dynamics_params: PyTree,
+        obs: chex.Array,
+        best_sequences: BestSequences,
+        key: jax.Array = None,
+        optimizer_key: jax.Array = None,
+        model_props: ModelProperties = default_model_properties,
+        initial_actions: jax.Array | None = None,
+        sampling_idx: jnp.ndarray | int | None = None,
     ):
         """Pure: takes the current iCEM warm-start state in and returns the
         updated state out, instead of mutating ``self.best_sequences``.
@@ -476,7 +508,9 @@ class ICemTO(DummyPolicyOptimizer):
         """
         if initial_actions is None:
             prev_best = jnp.zeros_like(best_sequences.evaluation_sequences[model_index])
-            prev_best = prev_best.at[:-1].set(best_sequences.evaluation_sequences[model_index][1:])
+            prev_best = prev_best.at[:-1].set(
+                best_sequences.evaluation_sequences[model_index][1:]
+            )
             last_input = best_sequences.evaluation_sequences[model_index][-1]
             prev_best = prev_best.at[-1].set(last_input)
             initial_actions = prev_best
@@ -494,7 +528,9 @@ class ICemTO(DummyPolicyOptimizer):
             )
 
         best_sequence, best_reward = jax.vmap(optimize)(obs, key, optimizer_key)
-        new_evaluation_sequences = best_sequences.evaluation_sequences.at[model_index].set(best_sequence[0])
+        new_evaluation_sequences = best_sequences.evaluation_sequences.at[
+            model_index
+        ].set(best_sequence[0])
         new_best_sequences = BestSequences(
             evaluation_sequences=new_evaluation_sequences,
             exploration_sequence=best_sequences.exploration_sequence,
@@ -502,15 +538,15 @@ class ICemTO(DummyPolicyOptimizer):
         return best_sequence, best_reward, new_best_sequences
 
     def optimize_for_exploration(
-            self,
-            dynamics_params,
-            obs,
-            best_sequences: BestSequences,
-            key=None,
-            optimizer_key=None,
-            model_props: ModelProperties = default_model_properties,
-            initial_actions: jax.Array | None = None,
-            sampling_idx: jnp.ndarray | int | None = None,
+        self,
+        dynamics_params,
+        obs,
+        best_sequences: BestSequences,
+        key=None,
+        optimizer_key=None,
+        model_props: ModelProperties = default_model_properties,
+        initial_actions: jax.Array | None = None,
+        sampling_idx: jnp.ndarray | int | None = None,
     ):
         """Pure counterpart to ``_get_action_sequence`` above — same reason:
         no ``self`` mutation, warm-start state threaded explicitly."""
@@ -551,7 +587,7 @@ if __name__ == "__main__":
     exponent_list = [0.0, 0.25, 1.0, 2.0, 3.0, 5.0, 10.0]
     # gridspec inside gridspec
     fig, axs = plt.subplots(2, len(exponent_list))
-    fig.suptitle('Vertically stacked subplots')
+    fig.suptitle("Vertically stacked subplots")
     for i, exponent in enumerate(exponent_list):
         rng = jax.random.PRNGKey(seed=0)
         size = 10000
