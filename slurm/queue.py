@@ -24,7 +24,7 @@ def active_task_ids(job_names: set[str]) -> set[int]:
         "-n",
         ",".join(sorted(job_names)),
         "-o",
-        "%j,%i",  # no spaces or shell metacharacters: clush passes it to the remote shell as is
+        "%j,%i",
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, check=True)

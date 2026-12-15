@@ -117,6 +117,10 @@ def _submit(
     fake.parent.mkdir()
     fake.write_text(
         "#!/bin/bash\n"
+        'if [[ -n "${FAKE_CLUV_LOCK:-}" ]]; then\n'
+        '  mkdir "$FAKE_CLUV_LOCK" || exit 9\n'
+        "  trap 'rmdir \"$FAKE_CLUV_LOCK\"' EXIT; sleep 0.3\n"
+        "fi\n"
         f'echo "$*" >> {log}\n'
         f"code=$(head -n1 {codes}); sed -i 1d {codes}\n"
         'echo 1234; exit "$code"\n'
@@ -146,6 +150,16 @@ def test_submit_runs_one_cluv_submit_per_label_in_order(monkeypatch, tmp_path):
     assert code == 0
     arrays = [next(a for a in call if a.startswith("--array=")) for call in calls]
     assert arrays == ["--array=0,1", "--array=2,3"]
+
+
+def test_submits_never_overlap(monkeypatch, tmp_path):
+    lock = tmp_path / "lock"
+    monkeypatch.setenv("FAKE_CLUV_LOCK", str(lock))
+    code, calls = _submit(monkeypatch, tmp_path, [0, 0])
+    assert code == 0, (
+        "concurrent cluv submits race on git fetch in the cluster checkout"
+    )
+    assert len(calls) == 2
 
 
 def test_submit_stops_at_first_failed_cluv_submit(monkeypatch, tmp_path):
@@ -197,7 +211,7 @@ def test_squeue_arguments_survive_clush_unquoted(monkeypatch):
         {"cluv-small_experiment-ln_off", "cluv-small_experiment-ln_on"}
     )
     for arg in calls[0][2:]:
-        assert not any(c in arg for c in " |;&<>"), arg
+        assert not any(c in arg for c in " |;&<>"), f"clush passes {arg!r} unquoted"
 
 
 @pytest.mark.parametrize(
@@ -233,19 +247,22 @@ GPU_KEYS = ("gpus", "gpus-per-node", "gres")
 
 
 def test_every_allocation_requests_one_gpu_or_slice():
-    # No default GPU request, so a cluster without its own would run jobs on CPU.
     for key in (*GPU_KEYS, "mem-per-cpu"):
-        assert key not in CLUV["sbatch_args"], key
+        assert key not in CLUV["sbatch_args"], (
+            f"{key} belongs per cluster: trillium rejects --gpus and memory requests"
+        )
     assert "rocky" in CLUV["clusters"]
     for name, cluster in CLUV["clusters"].items():
         for args in _allocations(cluster):
-            (key,) = [k for k in GPU_KEYS if k in args]
+            keys = [k for k in GPU_KEYS if k in args]
+            assert len(keys) == 1, f"{name}: no GPU request runs the job on CPU"
+            (key,) = keys
+            assert "mi300a" not in args[key], f"{name}: mi300a is AMD; JAX needs CUDA"
             if key == "gres":
-                # Shards share GPU memory, so JAX must not take the default 90% of it.
                 assert args["gres"].startswith("shard:"), name
                 assert (
                     float(cluster["env"]["XLA_PYTHON_CLIENT_MEM_FRACTION"]) <= 0.25
-                ), name
+                ), f"{name}: shards share GPU memory; JAX takes 90% by default"
             if name in ("fir", "nibi"):
                 assert ":" in args["gpus"], f"{name} needs a GPU model"
             if name == "tamia":
@@ -253,8 +270,18 @@ def test_every_allocation_requests_one_gpu_or_slice():
                     "tamia allocates whole nodes"
                 )
             if name.startswith("trillium"):
-                assert key == "gpus-per-node", name
-                assert not any(k.startswith("mem") for k in args), name
+                assert key == "gpus-per-node", f"{name} rejects --gpus"
+                assert not any(k.startswith("mem") for k in args), (
+                    f"{name} rejects memory requests"
+                )
+
+
+def test_clusters_that_refuse_home_keep_the_project_on_scratch():
+    # killarney: "Submitting jobs from directories residing in /home is not permitted".
+    # trillium: "Job output requested to be written to a filesystem not available on
+    # compute nodes".
+    for name in ("killarney", "trillium", "trillium-gpu"):
+        assert CLUV["clusters"][name]["project_dir"].startswith("$SCRATCH/"), name
 
 
 def test_run_sbatch_has_no_sbatch_directives():

@@ -36,7 +36,7 @@ def _submission_command(
         f"--array={array_spec(to_submit)}",
         "--parsable",
         "--no-fetch-results",
-        "--",  # separate sbatch args from experiment args
+        "--",
         exp.name,
     ]
     return args
@@ -92,8 +92,6 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         print("Nothing to submit (all tasks complete or already queued/running).")
         return 0
 
-    # One `cluv submit` per label group, one at a time: each syncs the same checkout on the
-    # cluster first, and returns as soon as its array is queued.
     for label, task_ids in sorted(by_label.items()):
         name = job_name(exp, label)
         result = subprocess.run(

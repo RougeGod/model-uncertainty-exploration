@@ -1,9 +1,6 @@
 #!/bin/bash
 # One array task of an experiment grid. Submit via `python -m slurm submit EXP`
 # (which calls `cluv submit`), not by hand.
-# sbatch options come from [tool.cluv.sbatch_args] in pyproject.toml (all clusters,
-# with per-cluster overrides) and from per-experiment flags in slurm/__main__.py.
-# Job environment variables (threads, XLA, UV_OFFLINE) come from [tool.cluv.env].
 
 set -euo pipefail
 
@@ -12,7 +9,6 @@ EXPERIMENT="${1:-${EXPERIMENT:-}}"
 task_id="${SLURM_ARRAY_TASK_ID:?SLURM_ARRAY_TASK_ID not set}"
 
 
-# cluv's project checkout on this cluster (sbatch runs from it).
 project_root="$SLURM_SUBMIT_DIR"
 project_name="$(basename "$project_root")"
 workdir="${SLURM_TMPDIR:?SLURM_TMPDIR not set}/$project_name"
@@ -30,7 +26,6 @@ fi
 
 # Run from a private clone at the submitted commit, so later `cluv sync` calls can't change
 # the code or virtualenv before a submitted job runs
-# cluv sets GIT_COMMIT to the commit it synced to the cluster before submitting.
 : "${GIT_COMMIT:?GIT_COMMIT not set; submit with cluv}"
 echo "Cloning $project_root at $GIT_COMMIT into $workdir"
 git clone --quiet "$project_root" "$workdir"
