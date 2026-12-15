@@ -14,6 +14,7 @@ classic_grid = Experiment(
     description="std bonus; exploit / explore / both x mean / sample",
 )
 
+
 eig_a0b1 = Experiment(
     name="eig_a0b1",
     configs=tuple(
@@ -327,7 +328,7 @@ classic_plan_every_cheap_model_long = Experiment(
         )
     ),
     time_limit="6:00:00",
-    mem_per_cpu="128G",
+    memory_gb=128,
     description=(
         "plan every step, up to 1000 real steps (or 6h timeout); "
         "ENN update_steps//10 + full PPO; stress-test post-100 stability"
@@ -383,12 +384,50 @@ classic_plan_every_cheap_model_long_variants = Experiment(
         ),
     ),
     time_limit="30:00:00",
-    mem_per_cpu="128G",
+    memory_gb=128,
     description=(
         "plan every step, up to 1000 real steps (30h wall budget); cheap ENN "
         "(update_steps//10) + full PPO; exploit/explore x mean/sample, eig "
         "bonus throughout — exploit_mean_eig, exploit_sample_eig, "
         "explore_sample_eig, explore_mean_eig"
+    ),
+)
+
+# test experiment for launcher equivalence
+small_experiment = Experiment(
+    name="small_experiment",
+    configs=(
+        *sweep(
+            env=("Pendulum-v1", "CartPole-v1"),
+            alpha=0.0,
+            beta=1.0,
+            mode="sample",
+            bonus="eig",
+            label="ln_off",
+            steps_per_rollout=1,
+            max_steps=10,
+            model__update_steps=100,
+            ppo__total_timesteps=2e5,
+        ),
+        *sweep(
+            env=("Pendulum-v1", "CartPole-v1"),
+            alpha=0.0,
+            beta=1.0,
+            mode="sample",
+            bonus="eig",
+            label="ln_on",
+            steps_per_rollout=1,
+            max_steps=10,
+            model__update_steps=100,
+            ppo__total_timesteps=2e5,
+            ppo__use_layer_norm=True,
+        ),
+    ),
+    num_seeds=3,
+    time_limit="0:15:00",
+    description=(
+        "launcher check; plan every step, 10 real steps, ENN 100 updates, "
+        "PPO 2e5 timesteps; continuous + discrete env, 2 label groups"
     ),
 )
 
@@ -409,5 +448,6 @@ EXPERIMENTS: dict[str, Experiment] = {
         classic_plan_every_cheap_ppo_ent,
         classic_plan_every_cheap_model_long,
         classic_plan_every_cheap_model_long_variants,
+        small_experiment,
     )
 }
