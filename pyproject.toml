@@ -63,7 +63,8 @@ XLA_PYTHON_CLIENT_MEM_FRACTION = "0.9"
 
 
 [tool.cluv.local]
-env = { SCRATCH = "$HOME/Desktop/" }
+# <main checkout>/runs, run from the repo root.
+env = { SCRATCH = "$PWD/.." }
 
 [tool.cluv.sbatch_args]
 requeue = true

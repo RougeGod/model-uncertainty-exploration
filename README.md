@@ -12,4 +12,4 @@ Experiments are defined in `slurm/experiments.py`. Cluster accounts and GPU requ
 
 ## Fetching results
 
-`scripts/sync.sh` runs `cluv sync` and plots the results. Results land in `$SCRATCH/model-uncertainty-exploration/runs`, where `SCRATCH` comes from `[tool.cluv.local]` in `pyproject.toml` (`~/Desktop` by default).
+`scripts/sync.sh` runs `cluv sync` and plots the results. Results land in `runs/` of the checkout named `model-uncertainty-exploration`, so worktrees share one results directory. Run cluv and the launcher from the repository root.

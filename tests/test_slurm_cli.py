@@ -49,7 +49,6 @@ def test_completed_tasks_are_read_where_cluv_sync_fetches_them(monkeypatch, tmp_
     assert (to_submit, complete) == ([1, 3], 2)
 
 
-@pending("local results in the main checkout")
 def test_local_results_land_in_the_main_checkout(monkeypatch):
     from slurm.grid import local_results_dir
 
