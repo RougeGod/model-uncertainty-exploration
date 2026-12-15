@@ -328,7 +328,7 @@ classic_plan_every_cheap_model_long = Experiment(
         )
     ),
     time_limit="6:00:00",
-    mem_per_cpu="128G",
+    memory_gb=128,
     description=(
         "plan every step, up to 1000 real steps (or 6h timeout); "
         "ENN update_steps//10 + full PPO; stress-test post-100 stability"
@@ -384,7 +384,7 @@ classic_plan_every_cheap_model_long_variants = Experiment(
         ),
     ),
     time_limit="30:00:00",
-    mem_per_cpu="128G",
+    memory_gb=128,
     description=(
         "plan every step, up to 1000 real steps (30h wall budget); cheap ENN "
         "(update_steps//10) + full PPO; exploit/explore x mean/sample, eig "
@@ -425,7 +425,6 @@ small_experiment = Experiment(
     ),
     num_seeds=3,
     time_limit="0:15:00",
-    mem_per_cpu="16G",
     description=(
         "launcher check; plan every step, 10 real steps, ENN 100 updates, "
         "PPO 2e5 timesteps; continuous + discrete env, 2 label groups"

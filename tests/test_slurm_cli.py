@@ -86,7 +86,6 @@ def test_submit_command_uses_cluv():
         assert not any(f.startswith(banned) for f in flags), banned
 
 
-@pending("memory as CPUs")
 def test_submit_command_asks_for_memory_as_cpus():
     from slurm.__main__ import _submission_command
 
@@ -98,7 +97,6 @@ def test_submit_command_asks_for_memory_as_cpus():
     )
 
 
-@pending("memory as CPUs")
 def test_every_cluster_grants_the_same_memory_per_cpu():
     from slurm.__main__ import MEM_PER_CPU_GB
 

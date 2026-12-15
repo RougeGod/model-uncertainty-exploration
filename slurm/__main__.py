@@ -21,6 +21,10 @@ from slurm.grid import (
 )
 from slurm.queue import QueueCheckFailed, array_spec
 
+MEM_PER_CPU_GB = (
+    32  # every cluster's mem-per-cpu in pyproject.toml; trillium ties memory to CPUs
+)
+
 
 def _submission_command(
     exp: Experiment, label: str, to_submit: list[int], cluster: str = "first"
@@ -32,7 +36,7 @@ def _submission_command(
         cluster,
         f"--job-name={name}",
         f"--time={exp.time_limit}",
-        *([f"--mem-per-cpu={exp.mem_per_cpu}"] if exp.mem_per_cpu else []),
+        f"--cpus-per-task={-(-exp.memory_gb // MEM_PER_CPU_GB)}",
         f"--array={array_spec(to_submit)}",
         "--parsable",
         "--no-fetch-results",
@@ -113,8 +117,8 @@ def _cmd_submit(args: argparse.Namespace, experiments: dict[str, Experiment]) ->
         label_note = f", label={label!r}" if label else ""
         print(
             f"Submitted {name} array job {job_id} "
-            f"({len(task_ids)} tasks, 1 full GPU on {cluster} x {exp.time_limit} "
-            f"/ {exp.mem_per_cpu or 'default'} memory per CPU each{label_note})"
+            f"({len(task_ids)} tasks on {cluster}, {exp.time_limit} "
+            f"and {exp.memory_gb} GB each{label_note})"
         )
         print(f"Monitor: ssh {cluster} squeue --me -j {job_id}")
         print(f"Logs:    runs/{cluster}_{job_id}/slurm-{job_id}_*.out on {cluster}")

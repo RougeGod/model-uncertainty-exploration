@@ -42,9 +42,7 @@ class Experiment:
     num_seeds: int = 30
     description: str = ""
     time_limit: str = "3:00:00"
-    # None: use the cluster's default from [tool.cluv.clusters.*.sbatch_args]. Setting it
-    # passes --mem-per-cpu on every cluster, so Trillium (no memory requests) rejects the job.
-    mem_per_cpu: str | None = None
+    memory_gb: int = 32
 
     @property
     def num_tasks(self) -> int:
