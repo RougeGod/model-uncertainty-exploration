@@ -1,4 +1,3 @@
-import copy
 import functools
 from collections.abc import Callable
 from typing import Optional
@@ -7,8 +6,8 @@ import flax.struct
 import jax.numpy as jnp
 import jax.random
 from gymnasium.spaces import Box
-from opax.agents.actor_critic.sac import SACAgent, SACTrainingState, soft_update
 
+from opax.agents.sac import SACAgent, SACTrainingState, soft_update
 from opax.models.active_learning_model import (
     ActiveLearningHUCRLModel,
     ActiveLearningPETSModel,
@@ -78,6 +77,23 @@ def _simulate_dynamics(
 class SacOptimizerState:
     agent_train_state: SACTrainingState
     policy_props: PolicyProperties
+
+
+@flax.struct.dataclass
+class SacState:
+    """Everything SACOptimizer.train changes, so the optimizer holds no mutable state.
+
+    Both fields are stacked over agents: index 0 is the eval agent (trained on the
+    model's ``evaluate``), index -1 the exploration agent when the model is an
+    active-learning model (trained on ``evaluate_for_exploration``).
+
+    online: the agents as trained by the latest ``train`` call; the policies that act.
+    target: soft-updated (Polyak) copy of ``online``, the warm start for the next
+        ``train`` call when agents are not reset.
+    """
+
+    online: SacOptimizerState
+    target: SacOptimizerState
 
 
 class SACOptimizer(DummyPolicyOptimizer):
@@ -166,9 +182,8 @@ class SACOptimizer(DummyPolicyOptimizer):
             )
             for agent in self.agent_list
         ]
+        # Constant starting point; trained state lives in a SacState (see init_state).
         self.init_optimizer_state = tree_stack(init_optimizer_state)
-        self.optimizer_state = copy.deepcopy(self.init_optimizer_state)
-        self.target_optimizer_state = copy.deepcopy(self.optimizer_state)
         self.target_soft_update_tau = target_soft_update_tau
         self.horizon = horizon
         self.n_particles = n_particles
@@ -209,14 +224,17 @@ class SACOptimizer(DummyPolicyOptimizer):
         self.use_best_trained_policy = use_best_trained_policy
         self._init_fn()
 
+    def init_state(self) -> SacState:
+        """Untrained agents; online and target both start at the initial state."""
+        return SacState(
+            online=self.init_optimizer_state, target=self.init_optimizer_state
+        )
+
     def get_action_for_eval(
-        self, obs: jax.Array, rng, agent_idx: int, policy_state=None
+        self, sac_state: SacState, obs: jax.Array, rng, agent_idx: int
     ):
-        # pass policy_state explicitly when called under jit, self.optimizer_state would be frozen at trace time
-        if policy_state is None:
-            policy_state = self.optimizer_state
         policy = self.agent_list[0].get_eval_action
-        agent_state = get_idx(policy_state, agent_idx)
+        agent_state = get_idx(sac_state.online, agent_idx)
         normalized_obs = (obs - agent_state.policy_props.policy_bias_obs) / (
             agent_state.policy_props.policy_scale_obs + EPS
         )
@@ -227,20 +245,19 @@ class SACOptimizer(DummyPolicyOptimizer):
         )
         return action
 
-    def get_action(self, obs: jax.Array, rng):
-        return self.get_action_for_eval(obs=obs, rng=rng, agent_idx=0)
+    def get_action(self, sac_state: SacState, obs: jax.Array, rng):
+        return self.get_action_for_eval(
+            sac_state=sac_state, obs=obs, rng=rng, agent_idx=0
+        )
 
     def get_action_for_exploration(
-        self, obs: jax.Array, rng: jax.Array, policy_state=None, *args, **kwargs
+        self, sac_state: SacState, obs: jax.Array, rng: jax.Array, *args, **kwargs
     ):
-        # pass policy_state explicitly when called under jit, self.optimizer_state would be frozen at trace time
-        if policy_state is None:
-            policy_state = self.optimizer_state
         policy = self.agent_list[0].get_action
         if self.active_exploration_agent:
-            agent_state = get_idx(policy_state, -1)
+            agent_state = get_idx(sac_state.online, -1)
         else:
-            agent_state = get_idx(policy_state, 0)
+            agent_state = get_idx(sac_state.online, 0)
         normalized_obs = (obs - agent_state.policy_props.policy_bias_obs) / (
             agent_state.policy_props.policy_scale_obs + EPS
         )
@@ -459,6 +476,7 @@ class SACOptimizer(DummyPolicyOptimizer):
 
     def train(
         self,
+        sac_state: SacState,
         rng: jax.Array,
         true_obs: jax.Array,
         obs_size: jax.Array | int,
@@ -466,7 +484,9 @@ class SACOptimizer(DummyPolicyOptimizer):
         model_props: ModelProperties = default_model_properties,
         sampling_idx: jnp.ndarray | int | None = None,
         reset_agent: bool = True,
-    ):
+    ) -> tuple[SacState, list, list]:
+        """Train every agent in the current model; returns the new SacState, and the
+        per-agent summaries and simulated rewards."""
         # simulation_buffers = [JaxReplayBuffer(
         #    learn_deltas=False,
         #    **sim_buffer_kwargs,
@@ -475,6 +495,7 @@ class SACOptimizer(DummyPolicyOptimizer):
         train_steps = self.agent_list[0].train_steps
         batch_size = self.agent_list[0].batch_size
         full_optimizer_state = self.init_optimizer_state
+        target_optimizer_state = sac_state.target
 
         # If previous agent parameters should be used
         if not self.reset_actor_params and not reset_agent:
@@ -483,28 +504,28 @@ class SACOptimizer(DummyPolicyOptimizer):
                 full_optimizer_state = SacOptimizerState(
                     agent_train_state=SACTrainingState(
                         actor_opt_state=self.init_optimizer_state.agent_train_state.actor_opt_state,
-                        actor_params=self.target_optimizer_state.agent_train_state.actor_params,
+                        actor_params=target_optimizer_state.agent_train_state.actor_params,
                         critic_opt_state=self.init_optimizer_state.agent_train_state.critic_opt_state,
-                        critic_params=self.target_optimizer_state.agent_train_state.critic_params,
-                        target_critic_params=self.target_optimizer_state.agent_train_state.target_critic_params,
+                        critic_params=target_optimizer_state.agent_train_state.critic_params,
+                        target_critic_params=target_optimizer_state.agent_train_state.target_critic_params,
                         alpha_opt_state=self.init_optimizer_state.agent_train_state.alpha_opt_state,
-                        alpha_params=self.target_optimizer_state.agent_train_state.alpha_params,
+                        alpha_params=target_optimizer_state.agent_train_state.alpha_params,
                     ),
-                    policy_props=self.target_optimizer_state.policy_props,
+                    policy_props=target_optimizer_state.policy_props,
                 )
             # use params from optimizer
             else:
                 full_optimizer_state = SacOptimizerState(
                     agent_train_state=SACTrainingState(
-                        actor_opt_state=self.target_optimizer_state.agent_train_state.actor_opt_state,
-                        actor_params=self.target_optimizer_state.agent_train_state.actor_params,
-                        critic_opt_state=self.target_optimizer_state.agent_train_state.critic_opt_state,
-                        critic_params=self.target_optimizer_state.agent_train_state.critic_params,
-                        target_critic_params=self.target_optimizer_state.agent_train_state.target_critic_params,
-                        alpha_opt_state=self.target_optimizer_state.agent_train_state.alpha_opt_state,
-                        alpha_params=self.target_optimizer_state.agent_train_state.alpha_params,
+                        actor_opt_state=target_optimizer_state.agent_train_state.actor_opt_state,
+                        actor_params=target_optimizer_state.agent_train_state.actor_params,
+                        critic_opt_state=target_optimizer_state.agent_train_state.critic_opt_state,
+                        critic_params=target_optimizer_state.agent_train_state.critic_params,
+                        target_critic_params=target_optimizer_state.agent_train_state.target_critic_params,
+                        alpha_opt_state=target_optimizer_state.agent_train_state.alpha_opt_state,
+                        alpha_params=target_optimizer_state.agent_train_state.alpha_params,
                     ),
-                    policy_props=self.target_optimizer_state.policy_props,
+                    policy_props=target_optimizer_state.policy_props,
                 )
             # if this is an active exploration agent. Reset the last agent by default
             if self.active_exploration_agent:
@@ -561,46 +582,48 @@ class SACOptimizer(DummyPolicyOptimizer):
             agent_rewards.append(reward)
             trained_optimizer_state.append(optimizer_state)
             self.buffer_states[j] = simulation_buffer_state
-        full_optimizer_state = tree_stack(trained_optimizer_state)
-        self.optimizer_state = full_optimizer_state
+        online_optimizer_state = tree_stack(trained_optimizer_state)
 
         soft_actor_params = soft_update(
-            target_params=self.target_optimizer_state.agent_train_state.actor_params,
-            online_params=self.optimizer_state.agent_train_state.actor_params,
+            target_params=target_optimizer_state.agent_train_state.actor_params,
+            online_params=online_optimizer_state.agent_train_state.actor_params,
             tau=self.target_soft_update_tau,
         )
 
         soft_critic_params = soft_update(
-            target_params=self.target_optimizer_state.agent_train_state.critic_params,
-            online_params=self.optimizer_state.agent_train_state.critic_params,
+            target_params=target_optimizer_state.agent_train_state.critic_params,
+            online_params=online_optimizer_state.agent_train_state.critic_params,
             tau=self.target_soft_update_tau,
         )
 
         soft_target_critic_params = soft_update(
-            target_params=self.target_optimizer_state.agent_train_state.target_critic_params,
-            online_params=self.optimizer_state.agent_train_state.target_critic_params,
+            target_params=target_optimizer_state.agent_train_state.target_critic_params,
+            online_params=online_optimizer_state.agent_train_state.target_critic_params,
             tau=self.target_soft_update_tau,
         )
 
         soft_alpha_params = soft_update(
-            target_params=self.target_optimizer_state.agent_train_state.alpha_params,
-            online_params=self.optimizer_state.agent_train_state.alpha_params,
+            target_params=target_optimizer_state.agent_train_state.alpha_params,
+            online_params=online_optimizer_state.agent_train_state.alpha_params,
             tau=self.target_soft_update_tau,
         )
 
-        self.target_optimizer_state = SacOptimizerState(
+        new_target_optimizer_state = SacOptimizerState(
             agent_train_state=SACTrainingState(
-                actor_opt_state=self.optimizer_state.agent_train_state.actor_opt_state,
+                actor_opt_state=online_optimizer_state.agent_train_state.actor_opt_state,
                 actor_params=soft_actor_params,
-                critic_opt_state=self.optimizer_state.agent_train_state.critic_opt_state,
+                critic_opt_state=online_optimizer_state.agent_train_state.critic_opt_state,
                 critic_params=soft_critic_params,
                 target_critic_params=soft_target_critic_params,
-                alpha_opt_state=self.optimizer_state.agent_train_state.alpha_opt_state,
+                alpha_opt_state=online_optimizer_state.agent_train_state.alpha_opt_state,
                 alpha_params=soft_alpha_params,
             ),
-            policy_props=self.optimizer_state.policy_props,
+            policy_props=online_optimizer_state.policy_props,
         )
-        return agent_summary, agent_rewards
+        new_sac_state = SacState(
+            online=online_optimizer_state, target=new_target_optimizer_state
+        )
+        return new_sac_state, agent_summary, agent_rewards
 
     @property
     def dynamics_model(self):
