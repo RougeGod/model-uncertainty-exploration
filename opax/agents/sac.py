@@ -11,8 +11,7 @@ import optax
 from flax import linen as nn
 from flax import struct
 from jax import jit, random, value_and_grad
-from opax.agents.dummy_agent import DummyAgent
-from opax.utils.network_utils import MLP, mse
+from opax.utils.network_utils import MLP, mse #use the opax original MLP for parity
 
 from opax.utils.replay_buffer import ReplayBuffer, Transition
 from opax.utils.type_aliases import PolicyProperties
@@ -289,7 +288,7 @@ class ConstantModule(nn.Module):
         return self.log_ent_coef
 
 
-class SACAgent(DummyAgent):
+class SACAgent:
     def __init__(
         self,
         action_space: gym.spaces.box,
@@ -310,10 +309,11 @@ class SACAgent(DummyAgent):
         tau: float = 0.005,
         init_ent_coef: float = 1.0,
         tune_entropy_coef: bool = True,
+        train_steps: int = 1000,
+        batch_size: int = 512,
         *args,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
         action_dim = np.prod(action_space.shape)
         sample_obs = observation_space.sample()
         sample_act = action_space.sample()
@@ -325,6 +325,8 @@ class SACAgent(DummyAgent):
         self.lr_critic = lr_critic
         self.lr_alpha = lr_alpha
         self.discount = discount
+        self.train_steps = train_steps
+        self.batch_size = batch_size
         self.target_entropy = (
             -action_dim.astype(np.float32) if target_entropy is None else target_entropy
         )
