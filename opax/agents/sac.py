@@ -481,19 +481,27 @@ class SACAgent:
 
         self.step = jax.jit(step)
 
-    def act_in_jax(self, obs, rng=None, eval=False, eval_idx=0):
-        bias_obs = self.policy_props.policy_bias_obs
-        bias_scale = self.policy_props.policy_scale_obs
+    def act_in_jax(
+        self,
+        training_state: SACTrainingState,
+        policy_props: PolicyProperties,
+        obs,
+        rng=None,
+        eval=False,
+        eval_idx=0,
+    ):
+        bias_obs = policy_props.policy_bias_obs
+        bias_scale = policy_props.policy_scale_obs
         obs = (obs - bias_obs) / (bias_scale + EPS)
         if eval:
             return self.get_eval_action(
-                actor_params=self.training_state.actor_params,
+                actor_params=training_state.actor_params,
                 obs=obs,
                 rng=rng,
             )
         else:
             return self.get_action(
-                actor_params=self.training_state.actor_params,
+                actor_params=training_state.actor_params,
                 obs=obs,
                 rng=rng,
             )
@@ -603,9 +611,10 @@ class SACAgent:
         self,
         rng,
         buffer: ReplayBuffer,
+        training_state: SACTrainingState,
         validate: bool = True,
         log_results: bool = True,
-    ):
+    ) -> tuple[SACTrainingState, PolicyProperties, int]:
 
         # @partial(jit, static_argnums=(0, 2))
         # def sample_data(data_buffer, rng, batch_size):
@@ -618,20 +627,20 @@ class SACAgent:
 
         carry = [
             rng,
-            self.training_state,
+            training_state,
         ]
         ins = [transitions]
         carry, outs = jax.lax.scan(self.step, carry, ins, length=self.train_steps)
-        self.training_state = carry[1]
+        new_training_state = carry[1]
         bias_obs = convert_to_jax(buffer.state_normalizer.mean)
         scale_obs = convert_to_jax(buffer.state_normalizer.std)
-        self.policy_props = PolicyProperties(
+        policy_props = PolicyProperties(
             policy_bias_obs=bias_obs,
             policy_scale_obs=scale_obs,
         )
         summaries = outs[-1]
-        if log_results:
-            for idx in range(self.train_steps):
-                summary = get_idx(summaries, idx)
-                wandb.log(summary.dict())
-        return self.train_steps
+        # if log_results:
+            # for idx in range(self.train_steps):
+                # summary = get_idx(summaries, idx)
+                # wandb.log(summary.dict())
+        return new_training_state, policy_props, self.train_steps
