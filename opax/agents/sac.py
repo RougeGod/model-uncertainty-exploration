@@ -302,7 +302,7 @@ class SACAgent:
         actor_features: Sequence[int] = [256, 256],
         critic_features: Sequence[int] = [256, 256, 256, 256],
         target_entropy: float | None = None,
-        rng: jax.Array = random.PRNGKey(0),
+        rng: jax.Array | None = None,
         q_update_frequency: int = 1,
         scale_reward: float = 1,
         tau: float = 0.005,

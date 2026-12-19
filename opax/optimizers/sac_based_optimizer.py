@@ -120,6 +120,7 @@ class SACOptimizer(DummyPolicyOptimizer):
         evaluation_samples: int = 100,
         evaluation_horizon: int = 100,
         use_best_trained_policy: bool = False,
+        use_bugged_rng: bool = True,
         *args,
         **kwargs,
     ):
@@ -144,6 +145,9 @@ class SACOptimizer(DummyPolicyOptimizer):
         :param evaluation_samples:
         :param evaluation_horizon:
         :param use_best_trained_policy:
+        :param use_bugged_rng: reproduce the original's RNG bugs: every agent starts
+            from (and resets to) its constructor key's state, PRNGKey(0) by default,
+            whatever the seed. False: per-seed, per-agent keys.
         :param args:
         :param kwargs:
         """
@@ -214,23 +218,33 @@ class SACOptimizer(DummyPolicyOptimizer):
             for _ in self.agent_list
         ]
 
-        self.buffer_states = [
-            buffer.initialize_buffer_state() for buffer in self.simulation_buffers
-        ]
         self.reset_optimizer = reset_optimizer
-        self.reset_buffer = reset_buffer
         self.evaluate_agent = evaluation_frequency > 0
         self.evaluation_samples = evaluation_samples
         self.evaluation_horizon = evaluation_horizon
         self.evaluation_frequency = evaluation_frequency
         self.use_best_trained_policy = use_best_trained_policy
+        self.use_bugged_rng = use_bugged_rng
         self._init_fn()
 
-    def init_state(self) -> SacState:
-        """Untrained agents; online and target both start at the initial state."""
-        return SacState(
-            online=self.init_optimizer_state, target=self.init_optimizer_state
-        )
+    def init_state(self, rng: jax.Array) -> SacState:
+        """Untrained agents; online, target and initial all start at the same state.
+
+        With use_bugged_rng, rng is ignored: every agent gets its constructor key's
+        state, as in the original. Otherwise each agent is initialized from its own
+        split of rng.
+        """
+        if self.use_bugged_rng:
+            initial = self.init_optimizer_state
+        else:
+            agent_rngs = jax.random.split(rng, len(self.agent_list))
+            initial = tree_stack(
+                [
+                    SacOptimizerState(*agent.initialize_state(agent_rng))
+                    for agent, agent_rng in zip(self.agent_list, agent_rngs)
+                ]
+            )
+        return SacState(online=initial, target=initial, initial=initial)
 
     def get_action_for_eval(
         self, sac_state: SacState, obs: jax.Array, rng, agent_idx: int
