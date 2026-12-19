@@ -11,14 +11,13 @@ import optax
 from flax import linen as nn
 from flax import struct
 from jax import jit, random, value_and_grad
-from opax.utils.network_utils import MLP, mse #use the opax original MLP for parity
 
+from opax.utils.network_utils import MLP, mse  # use the opax original MLP for parity
 from opax.utils.replay_buffer import ReplayBuffer, Transition
 from opax.utils.type_aliases import PolicyProperties
 from opax.utils.utils import (
     convert_to_jax,
     gaussian_log_likelihood,
-    get_idx,
     sample_normal_dist,
 )
 
@@ -348,16 +347,31 @@ class SACAgent:
         self.log_alpha = ConstantModule(init_ent_coef)
         self.critic_features = critic_features
 
+        if rng is None:
+            rng = random.PRNGKey(0)
+
+        # The constructor key's state (PRNGKey(0) by default, as in the original).
+        self.training_state, self.policy_props = self.initialize_state(rng)
+
+        self.q_update_frequency = q_update_frequency
+        self.scale_reward = scale_reward
+        self.tau = tau
+        self._init_fn()
+
+    def initialize_state(
+        self, rng: jax.Array
+    ) -> tuple[SACTrainingState, PolicyProperties]:
+        """Fresh networks, optimizer states and identity obs normalization from rng."""
         rng, actor_rng, critic_rng, alpha_rng = random.split(rng, 4)
-        actor_params = self.actor.init(actor_rng, sample_obs)
+        actor_params = self.actor.init(actor_rng, self.obs_sample)
         actor_opt_state = self.actor_optimizer.init(actor_params)
-        critic_params = self.critic.init(critic_rng, sample_obs, sample_act)
+        critic_params = self.critic.init(critic_rng, self.obs_sample, self.act_sample)
         target_critic_params = deepcopy(critic_params)
         critic_opt_state = self.critic_optimizer.init(critic_params)
 
         alpha_params = self.log_alpha.init(alpha_rng)
         alpha_opt_state = self.alpha_optimizer.init(alpha_params)
-        self.training_state = SACTrainingState(
+        training_state = SACTrainingState(
             actor_opt_state=actor_opt_state,
             actor_params=actor_params,
             critic_opt_state=critic_opt_state,
@@ -366,15 +380,11 @@ class SACAgent:
             alpha_opt_state=alpha_opt_state,
             alpha_params=alpha_params,
         )
-        self.policy_props = PolicyProperties(
-            policy_bias_obs=jnp.zeros_like(sample_obs),
-            policy_scale_obs=jnp.ones_like(sample_obs),
+        policy_props = PolicyProperties(
+            policy_bias_obs=jnp.zeros_like(self.obs_sample),
+            policy_scale_obs=jnp.ones_like(self.obs_sample),
         )
-
-        self.q_update_frequency = q_update_frequency
-        self.scale_reward = scale_reward
-        self.tau = tau
-        self._init_fn()
+        return training_state, policy_props
 
     def _init_fn(self):
         self.log_alpha_apply = jax.jit(self.log_alpha.apply)
@@ -630,7 +640,7 @@ class SACAgent:
             training_state,
         ]
         ins = [transitions]
-        carry, outs = jax.lax.scan(self.step, carry, ins, length=self.train_steps)
+        carry, _outs = jax.lax.scan(self.step, carry, ins, length=self.train_steps)
         new_training_state = carry[1]
         bias_obs = convert_to_jax(buffer.state_normalizer.mean)
         scale_obs = convert_to_jax(buffer.state_normalizer.std)
