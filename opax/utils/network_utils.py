@@ -1,4 +1,5 @@
-from typing import Sequence, Callable
+from collections.abc import Callable, Sequence
+
 import jax.numpy as jnp
 from flax import linen as nn
 from jax import jit, vmap
@@ -18,8 +19,8 @@ class MLP(nn.Module):
         out = nn.Dense(features=self.output_dim)(input)
         return out
 
+
 @vmap
 @jit
 def mse(x, y):
-    return jnp.mean(jnp.square(x-y))
-
+    return jnp.mean(jnp.square(x - y))

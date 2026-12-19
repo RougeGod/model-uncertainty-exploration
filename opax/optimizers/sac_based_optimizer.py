@@ -114,7 +114,6 @@ class SACOptimizer(DummyPolicyOptimizer):
         sac_kwargs: dict | None = None,
         reset_actor_params: bool = False,
         reset_optimizer: bool = True,
-        reset_buffer: bool = True,
         target_soft_update_tau: float = 0.05,
         evaluation_frequency: int = -1,
         evaluation_samples: int = 100,
@@ -139,7 +138,6 @@ class SACOptimizer(DummyPolicyOptimizer):
         :param sac_kwargs: sac kwargs -> stores sac training parameters, e.g., number of gradient steps per update.
         :param reset_actor_params: boolean to indicate if actor should reset after every model update.
         :param reset_optimizer: boolean to indicate if optimizer should reset after every model update.
-        :param reset_buffer: boolean to indicate if buffer should reset after every model update.
         :param target_soft_update_tau: float -> soft update for tracking policy params over multiple model updates.
         :param evaluation_frequency:
         :param evaluation_samples:
@@ -541,21 +539,12 @@ class SACOptimizer(DummyPolicyOptimizer):
                 )
             # if this is an active exploration agent. Reset the last agent by default
             if self.active_exploration_agent:
-                active_exploration_state = get_idx(self.init_optimizer_state, -1)
+                active_exploration_state = get_idx(initial_optimizer_state, -1)
                 full_optimizer_state = jax.tree_util.tree_map(
                     lambda x, y: x.at[-1].set(y),
                     full_optimizer_state,
                     active_exploration_state,
                 )
-                self.buffer_states[-1] = self.simulation_buffers[-1].reset()
-
-            # if replay buffer should be reset.
-            if self.reset_buffer:
-                self.buffer_states = [
-                    buffer.reset() for buffer in self.simulation_buffers
-                ]
-        else:
-            self.buffer_states = [buffer.reset() for buffer in self.simulation_buffers]
 
         agent_summary = []
         agent_rewards = []
@@ -565,35 +554,38 @@ class SACOptimizer(DummyPolicyOptimizer):
         # agents_policy_props = []
         trained_optimizer_state = []
         # transitions_list = []
+        # The original trains every agent with the same rng (use_bugged_rng);
+        # otherwise each agent gets its own split.
+        if self.use_bugged_rng:
+            agent_rngs = [rng] * len(self.agent_list)
+        else:
+            agent_rngs = jax.random.split(rng, len(self.agent_list))
         for j in range(len(self.agent_list)):
             sim_buffer = self.simulation_buffers[j]
-            sim_buffer_state = self.buffer_states[j]
+            sim_buffer_state = sim_buffer.initialize_buffer_state()
             evaluate_fn = self.dynamics_model_list[j].evaluate
             optimizer_state = get_idx(full_optimizer_state, idx=j)
             if self.is_active_exploration_agent(idx=j):
                 evaluate_fn = self.dynamics_model_list[j].evaluate_for_exploration
-            simulation_buffer_state, optimizer_state, summary, reward = (
-                self.train_single_agent(
-                    rng=rng,
-                    true_obs=true_obs,
-                    obs_size=obs_size,
-                    sim_buffer=sim_buffer,
-                    simulation_buffer_state=sim_buffer_state,
-                    train_steps=train_steps,
-                    batch_size=batch_size,
-                    optimizer_state=optimizer_state,
-                    policy=policy,
-                    evaluate=evaluate_fn,
-                    eval_policy=eval_policy,
-                    dynamics_params=dynamics_params,
-                    model_props=model_props,
-                    sampling_idx=sampling_idx,
-                )
+            optimizer_state, summary, reward = self.train_single_agent(
+                rng=agent_rngs[j],
+                true_obs=true_obs,
+                obs_size=obs_size,
+                sim_buffer=sim_buffer,
+                simulation_buffer_state=sim_buffer_state,
+                train_steps=train_steps,
+                batch_size=batch_size,
+                optimizer_state=optimizer_state,
+                policy=policy,
+                evaluate=evaluate_fn,
+                eval_policy=eval_policy,
+                dynamics_params=dynamics_params,
+                model_props=model_props,
+                sampling_idx=sampling_idx,
             )
             agent_summary.append(summary)
             agent_rewards.append(reward)
             trained_optimizer_state.append(optimizer_state)
-            self.buffer_states[j] = simulation_buffer_state
         online_optimizer_state = tree_stack(trained_optimizer_state)
 
         soft_actor_params = soft_update(

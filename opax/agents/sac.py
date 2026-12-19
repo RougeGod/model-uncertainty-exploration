@@ -648,9 +648,9 @@ class SACAgent:
             policy_bias_obs=bias_obs,
             policy_scale_obs=scale_obs,
         )
-        summaries = outs[-1]
+        # summaries = outs[-1]
         # if log_results:
-            # for idx in range(self.train_steps):
-                # summary = get_idx(summaries, idx)
-                # wandb.log(summary.dict())
+        # for idx in range(self.train_steps):
+        # summary = get_idx(summaries, idx)
+        # wandb.log(summary.dict())
         return new_training_state, policy_props, self.train_steps
