@@ -93,8 +93,56 @@ class RNDConfig:
 
 
 @dataclass(frozen=True)
+class OpaxSACConfig:
+    """OPAX's SAC policy optimizer (--opax.planner sac).
+
+    Defaults are what the original ran for its SacOpt mountain-car experiment: the
+    launcher's mountain_car_exp/hyperparams.yaml where it sets a value (horizon), and
+    otherwise the sac_kwargs / optimizer_kwargs / agent kwargs hard-coded in
+    active_exploration_exp_mountain_car.py (the yaml has no SAC settings).
+    """
+
+    # Reproduce the original's RNG bugs: zero-key init and reset for every seed and
+    # agent, and one shared training key for all agents.
+    use_bugged_rng: bool = True
+    # Simulated rollout length per initial state (hyperparams.yaml: horizon). Separate
+    # from OpaxConfig.horizon, which is iCEM's planning horizon.
+    horizon: int = 4
+
+    # SACOptimizer (optimizer_kwargs)
+    steps_per_model_update: int = 35  # train_steps_per_model_update
+    initial_states_per_update: int = 500  # transitions_per_update
+    reset_actor_params: bool = False
+    normalize: bool = True
+    target_soft_update_tau: float = 0.05  # SACOptimizer default (not overridden)
+    # Agents reset to their initial state for this many model updates (agent kwarg).
+    reset_optimizer_params_for: int = 10
+
+    # SACAgent (sac_kwargs)
+    discount: float = 0.99
+    init_ent_coef: float = 1.0
+    lr_actor: float = 5e-4
+    weight_decay_actor: float = 1e-5
+    lr_critic: float = 5e-4
+    weight_decay_critic: float = 1e-5
+    lr_alpha: float = 5e-4
+    weight_decay_alpha: float = 0.0
+    actor_features: tuple[int, ...] = (64, 64)
+    critic_features: tuple[int, ...] = (256, 256)
+    scale_reward: float = 1.0
+    tune_entropy_coef: bool = True
+    tau: float = 0.005
+    batch_size: int = 32
+    train_steps: int = 350
+
+
+@dataclass(frozen=True)
 class OpaxConfig:
-    """Opax agent (--opax) and its iCEM planner hyperparameters"""
+    """Opax agent (--opax) and its planner hyperparameters"""
+
+    planner: Literal["icem", "sac"] = "icem"
+    # if using sac, its settings; ignored by iCEM
+    sac: OpaxSACConfig = field(default_factory=OpaxSACConfig)
 
     # iCEM configuration
     num_samples: int = 500
