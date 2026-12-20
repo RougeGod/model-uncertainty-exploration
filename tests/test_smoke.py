@@ -37,8 +37,8 @@ TINY_OPAX = OpaxConfig(
     n_particles=2,
     num_ensembles=2,
     hidden_dim=16,
-    train_steps_per_model_update=5,
-    transitions_per_update=32,
+    max_model_train_steps=5,
+    model_batch_size=32,
     eval_envs=2,
 )
 
