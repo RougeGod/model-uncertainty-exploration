@@ -1,4 +1,5 @@
 import dataclasses
+import functools
 import math
 import os
 import time
@@ -17,6 +18,7 @@ from logger import log_time
 from opax.models.active_learning_model import ActiveLearningHUCRLModel
 from opax.optimizers.dummy_policy_optimizer import BestSequences
 from opax.optimizers.icem_trajectory_optimizer import ICemTO
+from opax.optimizers.sac_based_optimizer import SACOptimizer, SacState
 from opax.utils.replay_buffer import Transition as OpaxTransition
 from opax.utils.type_aliases import ModelProperties, default_model_properties
 from ppo import Transition
@@ -223,12 +225,16 @@ class OpaxState(NamedTuple):
     model_params: Any
     model_opt_state: Any
     model_props: ModelProperties
+    # SAC policies (--opax.planner sac); None under iCEM.
+    sac: SacState | None = None
 
 
 @struct.dataclass(frozen=True)
 class OpaxPolicy:
     model_params: Any
     model_props: ModelProperties
+    # SAC policies (--opax.planner sac); None under iCEM, which plans with the model.
+    sac: SacState | None = None
     # Static (part of the pytree structure, not a leaf) so the rollout can branch on it
     # with a plain `if` and jit compiles explore and eval rollouts separately.
     evaluation: bool = struct.field(pytree_node=False, default=False)
@@ -283,12 +289,64 @@ class OpaxAgent:
             elite_set_fraction=config.elite_set_fraction,
         )
 
+        # SAC policy optimizer (--opax.planner sac), trained in the model after every
+        # model update. Its own list: SACOptimizer appends the active-learning model
+        # again, giving an eval agent (index 0) and an exploration agent (index -1).
+        self.sac = None
+        if config.planner == "sac":
+            sac = config.sac
+            self.sac = SACOptimizer(
+                action_dim=(self.planning_dim,),
+                dynamics_model_list=[self.model],
+                horizon=sac.horizon,
+                transitions_per_update=sac.initial_states_per_update,
+                train_steps_per_model_update=sac.steps_per_model_update,
+                normalize=sac.normalize,
+                reset_actor_params=sac.reset_actor_params,
+                target_soft_update_tau=sac.target_soft_update_tau,
+                use_bugged_rng=sac.use_bugged_rng,
+                sac_kwargs={
+                    "discount": sac.discount,
+                    "init_ent_coef": sac.init_ent_coef,
+                    "lr_actor": sac.lr_actor,
+                    "weight_decay_actor": sac.weight_decay_actor,
+                    "lr_critic": sac.lr_critic,
+                    "weight_decay_critic": sac.weight_decay_critic,
+                    "lr_alpha": sac.lr_alpha,
+                    "weight_decay_alpha": sac.weight_decay_alpha,
+                    "actor_features": list(sac.actor_features),
+                    "critic_features": list(sac.critic_features),
+                    "scale_reward": sac.scale_reward,
+                    "tune_entropy_coef": sac.tune_entropy_coef,
+                    "tau": sac.tau,
+                    "batch_size": sac.batch_size,
+                    "train_steps": sac.train_steps,
+                },
+            )
+        # Model updates so far; SAC agents reset while it is below
+        # reset_optimizer_params_for (the original's ModelBasedAgent.update_steps).
+        # Python state, not in OpaxState: it is not checkpointed.
+        self.update_steps = 0
+
         self.config = config
         self.loggers = loggers
+
         # One compiled update for all seeds: per-seed core vmapped over the seed axis
-        # (buffer arrays, state and keys batched; size shared).
+        # (buffer arrays, state and keys batched; size shared). train_sac / reset_agent
+        # are Python bools, the same for every seed, so they are static: SACOptimizer's
+        # reset is a Python `if`. iCEM always passes False and compiles once.
+        def update_batched(
+            state, obs, action, next_obs, size, key, train_sac, reset_agent
+        ):
+            update_one = functools.partial(
+                self._update_one, train_sac=train_sac, reset_agent=reset_agent
+            )
+            return jax.vmap(update_one, in_axes=(0, 0, 0, 0, None, 0))(
+                state, obs, action, next_obs, size, key
+            )
+
         self._update = jax.jit(
-            jax.vmap(self._update_one, in_axes=(0, 0, 0, 0, None, 0))
+            update_batched, static_argnames=("train_sac", "reset_agent")
         )
 
     def init(self, keys: jax.Array) -> OpaxState:
@@ -300,7 +358,11 @@ class OpaxAgent:
         props = initial_model_props(self.obs_dim, self.act_dim, ())
         params = self.model.init_params(key)
         opt_state = self.model.init_opt_state(params)
-        return OpaxState(params, opt_state, props)
+        sac_state = None
+        if self.sac is not None:
+            # fold_in leaves `key` (and so the model's init) as it was under iCEM.
+            sac_state = self.sac.init_state(jax.random.fold_in(key, 1))
+        return OpaxState(params, opt_state, props, sac_state)
 
     def explore_policy(self, agent_state: OpaxState) -> "OpaxPolicy":
         return self.policy(agent_state, evaluation=False)
@@ -313,6 +375,7 @@ class OpaxAgent:
         return OpaxPolicy(
             model_params=agent_state.model_params,
             model_props=agent_state.model_props,
+            sac=agent_state.sac,
             evaluation=evaluation,
         )
 
@@ -328,12 +391,67 @@ class OpaxAgent:
         explore or exploit is ``policy.evaluation`` (static), not this flag.
         """
         model_optimizer = self.optimizer
+        sac = self.sac
         codec = self.codec
         horizon = model_optimizer.horizon
         planning_dim = self.planning_dim
 
+        def to_transition(obs, action, reward, terminated, truncated, info):
+            # PPO-only fields are zero; obs/action/reward equal their raw versions.
+            zeros = jnp.zeros_like(reward)
+            return Transition(
+                terminated,
+                truncated,
+                action,
+                zeros,  # value
+                zeros,  # next_value
+                reward,
+                zeros,  # log_prob
+                obs,
+                info,
+                obs,  # raw_obs
+                action,  # raw_action
+                reward,  # raw_reward
+            )
+
+        def sac_rollout(policy, env_state, obs, rng):
+            """Act with the trained SAC policy; no planning, no warm start."""
+            num_envs = obs.shape[0]
+
+            def env_step(carry, unused):
+                env_state, obs, rng = carry
+                rng, act_rng, step_rng = jax.random.split(rng, 3)
+
+                # ACT: eval takes the eval agent's mean action, exploration samples the
+                # exploration agent (the original's get_action_for_eval / _exploration).
+                # Both normalize obs themselves. Static flag, as for iCEM.
+                if policy.evaluation:
+                    plan = sac.get_action_for_eval(
+                        policy.sac, obs, act_rng, agent_idx=0
+                    )
+                else:
+                    plan = sac.get_action_for_exploration(policy.sac, obs, act_rng)
+                # Drop eta, snap to the applied action, map to env scale.
+                action = codec.to_env(codec.snap(plan))
+
+                step_keys = jax.random.split(step_rng, num_envs)
+                next_obs, env_state, reward, terminated, truncated, info = env.step(
+                    step_keys, env_state, action, env_params
+                )
+                transition = to_transition(
+                    obs, action, reward, terminated, truncated, info
+                )
+                return (env_state, next_obs, rng), transition
+
+            (env_state, obs, rng), traj_batch = jax.lax.scan(
+                env_step, (env_state, obs, rng), None, length=config["NUM_STEPS"]
+            )
+            return (policy, env_state, obs, rng), traj_batch
+
         def rollout(runner_state):
             policy, env_state, obs, rng = runner_state
+            if sac is not None:
+                return sac_rollout(policy, env_state, obs, rng)
             num_envs = obs.shape[0]
 
             def plan_one(obs_e, warm_e, key_e):
@@ -389,21 +507,8 @@ class OpaxAgent:
                     warm,
                 )
 
-                # PPO-only fields are zero; obs/action/reward equal their raw versions.
-                zeros = jnp.zeros_like(reward)
-                transition = Transition(
-                    terminated,
-                    truncated,
-                    action,
-                    zeros,  # value
-                    zeros,  # next_value
-                    reward,
-                    zeros,  # log_prob
-                    obs,
-                    info,
-                    obs,  # raw_obs
-                    action,  # raw_action
-                    reward,  # raw_reward
+                transition = to_transition(
+                    obs, action, reward, terminated, truncated, info
                 )
                 return (warm, env_state, next_obs, rng), transition
 
@@ -433,6 +538,13 @@ class OpaxAgent:
         """
         step = experience.size
         buffer = experience.buffer
+        # As the original ModelBasedAgent: count every model update before SAC trains,
+        # whether or not it trains; agents reset during the first updates.
+        self.update_steps += 1
+        train_sac = reset_agent = False
+        if self.sac is not None:
+            train_sac = experience.size > self.config.sac.initial_states_per_update
+            reset_agent = self.update_steps < self.config.sac.reset_optimizer_params_for
         t0 = time.perf_counter()
         new_state, metrics = self._update(
             agent_state,
@@ -441,6 +553,8 @@ class OpaxAgent:
             buffer.info["final_observation"],
             jnp.asarray(experience.size),
             key,
+            train_sac=train_sac,
+            reset_agent=reset_agent,
         )
         jax.block_until_ready(new_state)
         log_time(self.loggers, "time/model_train_s", t0, step)
@@ -465,9 +579,14 @@ class OpaxAgent:
         next_obs: jax.Array,
         size: jax.Array,
         key: jax.Array,
+        train_sac: bool = False,
+        reset_agent: bool = True,
     ) -> tuple[OpaxState, dict[str, jax.Array]]:
         """One seed. obs/next_obs (N, obs_dim), action in buffer layout (N, act_dim) or
-        (N, 1) ints for Discrete; only the first `size` rows are filled."""
+        (N, 1) ints for Discrete; only the first `size` rows are filled.
+
+        train_sac / reset_agent (static) train the SAC agents in the refit model, as
+        SACOptimizer.train(reset_agent=...); both are False under iCEM."""
         config = self.config
         reset_key, train_key, val_key = jax.random.split(key, 3)
         params, opt_state = state.model_params, state.model_opt_state
@@ -563,11 +682,27 @@ class OpaxAgent:
             scale_act=scale_act,
             scale_out=scale_out,
         )
-        return OpaxState(params, opt_state, new_props), metrics
+
+        # SAC trains in the refit model on initial states from the real buffer (raw
+        # obs; the first `size` rows). Its key comes from fold_in, so the split above,
+        # and with it the iCEM path, is unchanged.
+        sac_state = state.sac
+        if train_sac:
+            sac_state, _, _ = self.sac.train(
+                sac_state,
+                jax.random.fold_in(key, 1),
+                true_obs=obs,
+                obs_size=size,
+                dynamics_params=params,
+                model_props=new_props,
+                reset_agent=reset_agent,
+            )
+        return OpaxState(params, opt_state, new_props, sac_state), metrics
 
     def save(self, agent_state: OpaxState, seed_dir: str, b: int) -> None:
         """Model parameters and normalizer/calibration for seed b, under
-        seed_dir/checkpoint/opax_model/{params,props}."""
+        seed_dir/checkpoint/opax_model/{params,props}; with SAC, also the trained
+        agents (SacState.online) under seed_dir/checkpoint/opax_sac."""
         state = seed_slice(agent_state, b)
         base = os.path.join(os.path.abspath(seed_dir), "checkpoint", "opax_model")
         checkpointer = ocp.StandardCheckpointer()
@@ -575,4 +710,8 @@ class OpaxAgent:
         checkpointer.save(
             os.path.join(base, "props"), dataclasses.asdict(state.model_props)
         )
+        if state.sac is not None:
+            checkpointer.save(
+                os.path.join(os.path.dirname(base), "opax_sac"), state.sac.online
+            )
         checkpointer.wait_until_finished()
