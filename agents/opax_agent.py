@@ -274,6 +274,7 @@ class OpaxAgent:
             deterministic=config.deterministic_env,
             pred_diff=config.pred_diff,
             beta=config.beta,
+            lr=config.model_lr,
         )
 
         self.optimizer = ICemTO(
@@ -286,6 +287,7 @@ class OpaxAgent:
             init_std=config.init_std,
             alpha=config.alpha,
             num_steps=config.num_steps,
+            exponent=config.exponent,
             elite_set_fraction=config.elite_set_fraction,
         )
 

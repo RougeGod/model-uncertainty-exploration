@@ -144,26 +144,33 @@ class OpaxConfig:
     # if using sac, its settings; ignored by iCEM
     sac: OpaxSACConfig = field(default_factory=OpaxSACConfig)
 
-    # iCEM configuration
+    # iCEM configuration. Defaults follow the paper's Pendulum-v1 column
+    # different for swimmer and cheetah
     num_samples: int = 500
     num_elites: int = 50
     init_std: float = 0.5
     alpha: float = 0.0
     elite_set_fraction: float = 0.3
-    horizon: int = 25  # depends on env: 20 for CC, 30 for mujoco
-    train_steps_per_model_update: int = 35
-    transitions_per_update: int = 500
+    exponent: float = 0.25  # colored-noise exponent beta
+    horizon: int = 20
     normalize: bool = True
-    # model configuration
-    num_ensembles: int = 5
+    # model configuration. Defaults follow the paper's Pendulum-v1 column
+    # Each update trains for ceil(buffer size * model_epochs / model_batch_size)
+    # gradient steps, capped at max_model_train_steps, as the original
+    # ModelBasedAgent.train_step.
+    model_lr: float = 5e-4
+    model_batch_size: int = 64
+    model_epochs: int = 50
+    max_model_train_steps: int = 5000
+    num_ensembles: int = 7
     num_layers: int = 2
     hidden_dim: int = 256
     reset_model: bool = True
     pred_diff: bool = True
     beta: float = 2.0
     deterministic_env: bool = True
-    n_particles: int = 5
-    num_steps: int = 20
+    n_particles: int = 10  # iCEM particles (Table 4)
+    num_steps: int = 10  # CEM planning iterations (Table 4)
     eval_envs: int = 10
 
 
