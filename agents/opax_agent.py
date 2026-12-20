@@ -338,13 +338,21 @@ class OpaxAgent:
         # are Python bools, the same for every seed, so they are static: SACOptimizer's
         # reset is a Python `if`. iCEM always passes False and compiles once.
         def update_batched(
-            state, obs, action, next_obs, size, key, train_sac, reset_agent
+            state,
+            obs,
+            action,
+            next_obs,
+            size,
+            num_train_steps,
+            key,
+            train_sac,
+            reset_agent,
         ):
             update_one = functools.partial(
                 self._update_one, train_sac=train_sac, reset_agent=reset_agent
             )
-            return jax.vmap(update_one, in_axes=(0, 0, 0, 0, None, 0))(
-                state, obs, action, next_obs, size, key
+            return jax.vmap(update_one, in_axes=(0, 0, 0, 0, None, None, 0))(
+                state, obs, action, next_obs, size, num_train_steps, key
             )
 
         self._update = jax.jit(
@@ -547,6 +555,14 @@ class OpaxAgent:
         if self.sac is not None:
             train_sac = experience.size > self.config.sac.initial_states_per_update
             reset_agent = self.update_steps < self.config.sac.reset_optimizer_params_for
+        # Epoch-based step count, as the original ModelBasedAgent.train_step. Passed
+        # traced (not static), so a growing buffer doesn't recompile the update.
+        num_train_steps = min(
+            math.ceil(
+                experience.size * self.config.model_epochs / self.config.model_batch_size
+            ),
+            self.config.max_model_train_steps,
+        )
         t0 = time.perf_counter()
         new_state, metrics = self._update(
             agent_state,
@@ -554,6 +570,7 @@ class OpaxAgent:
             buffer.action,
             buffer.info["final_observation"],
             jnp.asarray(experience.size),
+            jnp.asarray(num_train_steps),
             key,
             train_sac=train_sac,
             reset_agent=reset_agent,
@@ -561,8 +578,8 @@ class OpaxAgent:
         jax.block_until_ready(new_state)
         log_time(self.loggers, "time/model_train_s", t0, step)
         for b, logger in enumerate(self.loggers):
-            logger.log_scalar("opax/train_nll", metrics["train_nll"][b, -1], step)
-            logger.log_scalar("opax/grad_norm", metrics["grad_norm"][b, -1], step)
+            logger.log_scalar("opax/train_nll", metrics["train_nll"][b], step)
+            logger.log_scalar("opax/grad_norm", metrics["grad_norm"][b], step)
             logger.log_scalar("opax/val_mse", metrics["val_mse"][b], step)
             logger.log_scalar(
                 "opax/val_mse_no_change", metrics["val_mse_no_change"][b], step
@@ -580,12 +597,14 @@ class OpaxAgent:
         action: jax.Array,
         next_obs: jax.Array,
         size: jax.Array,
+        num_train_steps: jax.Array,
         key: jax.Array,
         train_sac: bool = False,
         reset_agent: bool = True,
     ) -> tuple[OpaxState, dict[str, jax.Array]]:
         """One seed. obs/next_obs (N, obs_dim), action in buffer layout (N, act_dim) or
-        (N, 1) ints for Discrete; only the first `size` rows are filled.
+        (N, 1) ints for Discrete; only the first `size` rows are filled. The model
+        takes num_train_steps gradient steps (same for every seed).
 
         train_sac / reset_agent (static) train the SAC agents in the refit model, as
         SACOptimizer.train(reset_agent=...); both are False under iCEM."""
@@ -627,15 +646,17 @@ class OpaxAgent:
         obs_n = (obs - bias_obs) / scale_obs
         act_n = (action - bias_act) / scale_act
         target_n = (target - bias_out) / scale_out
-        batch_size = config.transitions_per_update
+        batch_size = config.model_batch_size
 
         def sample(k):
             idx = jax.random.randint(k, (batch_size,), 0, size)
             return obs_n[idx], act_n[idx], target_n[idx]
 
-        def train_step(carry, step_key):
-            params, opt_state = carry
-            o, a, y = sample(step_key)
+        # fori_loop with a traced trip count lowers to a while_loop: one compile for
+        # every buffer size. Metrics are the last step's, as logged before.
+        def train_step(i, carry):
+            params, opt_state, _, _ = carry
+            o, a, y = sample(jax.random.fold_in(train_key, i))
             tran = OpaxTransition(
                 obs=o,
                 action=a,
@@ -646,12 +667,11 @@ class OpaxAgent:
             params, opt_state, _, summary = self.model._train_step(
                 tran, params, opt_state
             )
-            return (params, opt_state), (summary.model_likelihood, summary.grad_norm)
+            return params, opt_state, summary.model_likelihood, summary.grad_norm
 
-        (params, opt_state), (train_nll, grad_norm) = jax.lax.scan(
-            train_step,
-            (params, opt_state),
-            jax.random.split(train_key, config.train_steps_per_model_update),
+        zero = jnp.zeros((), jnp.float32)
+        params, opt_state, train_nll, grad_norm = jax.lax.fori_loop(
+            0, num_train_steps, train_step, (params, opt_state, zero, zero)
         )
 
         # Calibration once after training (it searches ~100 alphas), on a fresh sample.
