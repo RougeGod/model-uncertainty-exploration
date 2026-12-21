@@ -559,7 +559,9 @@ class OpaxAgent:
         # traced (not static), so a growing buffer doesn't recompile the update.
         num_train_steps = min(
             math.ceil(
-                experience.size * self.config.model_epochs / self.config.model_batch_size
+                experience.size
+                * self.config.model_epochs
+                / self.config.model_batch_size
             ),
             self.config.max_model_train_steps,
         )
