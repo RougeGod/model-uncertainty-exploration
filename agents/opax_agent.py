@@ -250,7 +250,12 @@ class OpaxAgent:
 
     on_policy: ClassVar[bool] = False
 
-    def __init__(self, config: OpaxConfig, env, env_params, obs_dim, loggers):
+    def __init__(
+        self, config: OpaxConfig, env, env_params, obs_dim, loggers, val_data=None
+    ):
+        # Held-out transitions (validation.generate_validation_data), as for MUE: logs
+        # validation/dynamics_mae after every update. Actions in the buffer layout.
+        self.val_data = val_data
         # Env params are identical across seeds for every env OPAX supports (only
         # DeepSea differs, and it is rejected), so one slice serves all seeds.
         single_env_params = seed_slice(env_params, 0)
@@ -590,6 +595,10 @@ class OpaxAgent:
             logger.log_scalar(
                 "opax/calibration_error", metrics["calibration_error"][b], step
             )
+            if "dynamics_mae" in metrics:
+                logger.log_scalar(
+                    "validation/dynamics_mae", metrics["dynamics_mae"][b], step
+                )
         return new_state
 
     def _update_one(
@@ -696,6 +705,23 @@ class OpaxAgent:
             "alpha_mean": alpha.mean(),
             "calibration_error": calibration_error.mean(),
         }
+
+        # Held-out dynamics error on MUE's validation set, in raw obs units: the
+        # ensemble-mean predicted delta obs against the true delta obs.
+        if self.val_data is not None:
+            v_obs, v_act, v_delta = self.val_data[:3]
+            v_x = jnp.concatenate(
+                [
+                    (v_obs - bias_obs) / scale_obs,
+                    (self.codec.from_buffer(v_act) - bias_act) / scale_act,
+                ],
+                axis=-1,
+            )
+            v_mean, _ = jnp.split(self.model.model._predict(params, v_x), 2, axis=-1)
+            v_pred = v_mean.mean(axis=0) * scale_out + bias_out
+            if not config.pred_diff:
+                v_pred = v_pred - v_obs
+            metrics["dynamics_mae"] = jnp.mean(jnp.abs(v_pred - v_delta))
 
         new_props = ModelProperties(
             alpha=alpha.astype(jnp.float32),

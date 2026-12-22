@@ -422,7 +422,9 @@ def main(args: Args):
     if is_model_free:
         agent = ModelFreeAgent(rollout_config, env, env_params, loggers, args.solver)
     elif is_opax:
-        agent = OpaxAgent(args.opax, env, env_params, obs_dim, loggers)
+        agent = OpaxAgent(
+            args.opax, env, env_params, obs_dim, loggers, val_data=val_data
+        )
     else:
         # Offline has no real env to reset; "env" falls back to the dataset's
         # initial-state distribution ("init").
