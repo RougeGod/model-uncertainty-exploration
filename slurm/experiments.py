@@ -402,16 +402,17 @@ classic_opaxicem_mue_comparison = Experiment(
             env=("CartPole-v1", "Pendulum-v1", "Acrobot-v1"),
             label="opax_icem",
             agent="opax",
-            max_steps=10_000,
+            max_steps=5000,
         ),
         *sweep(
             env=("CartPole-v1", "Pendulum-v1", "Acrobot-v1"),
             label="mue",
             bonus="eig",
             agent="model-based",
-            max_steps=10_000,
+            max_steps=5000,
         ),
     ),
+    time_limit="23:59:59",
     description="Comparison of OPAX and MUE on OPAX' iCEM classic environments. No hyper sweep",
 )
 
@@ -430,7 +431,7 @@ classic_opaxsac_mue_comparison = Experiment(
             label="opax_sac",
             agent="opax",
             opax__planner="sac",
-            max_steps=10_000,
+            max_steps=5000,
         ),
         *sweep(
             env=(
@@ -442,9 +443,10 @@ classic_opaxsac_mue_comparison = Experiment(
             label="mue",
             bonus="eig",
             agent="model-based",
-            max_steps=10_000,
+            max_steps=5000,
         ),
     ),
+    time_limit="23:59:59",
     description="Comparison of OPAX and MUE on OPAX' SAC classic environments. No hyper sweep",
 )
 
