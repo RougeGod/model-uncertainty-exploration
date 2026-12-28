@@ -13,7 +13,15 @@ import pytest
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 import main
-from config import Args, BLRConfig, ENNConfig, OpaxConfig, PPOConfig, RNDConfig
+from config import (
+    Args,
+    BLRConfig,
+    ENNConfig,
+    OpaxConfig,
+    OpaxSACConfig,
+    PPOConfig,
+    RNDConfig,
+)
 from offline_data import AREA_INDEX
 from ppo import Transition
 

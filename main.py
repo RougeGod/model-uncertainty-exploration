@@ -257,10 +257,20 @@ def main(args: Args):
 
     else:
         is_brax = args.env in BRAX_ENVS
+        if not is_brax and (args.oracle_reward or args.episode_length is not None):
+            raise ValueError("--oracle-reward and --episode-length are Brax-only")
         if is_brax:
             backend = BRAX_BACKENDS.get(args.env, "positional")
-            base_env = BraxGymnaxWrapper(args.env, backend=backend)
+            base_env = BraxGymnaxWrapper(
+                args.env,
+                backend=backend,
+                episode_length=1000
+                if args.episode_length is None
+                else args.episode_length,
+            )
             single_env_params = base_env.default_params
+            if args.agent == "opax" or args.oracle_reward:
+                base_env = make_state_reconstruction_wrapper(base_env, args.env)
         elif args.env.startswith("DeepSea-"):
             base_env = DeepSea(int(args.env.split("-")[1]))
             single_env_params = base_env.default_params

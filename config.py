@@ -192,6 +192,11 @@ class Args:
     model_env_mode: Literal["mean", "sample"] = "sample"
     explore_bonus: Literal["std", "eig", "rnd"] = "eig"
     predict_reward_terminated: bool = False
+    # Brax only: use the env's known reward/termination instead of learning them.
+    # OPAX always does.
+    oracle_reward: bool = False
+    # Brax only: steps per episode; None keeps Brax's 1000.
+    episode_length: int | None = None
     reset_source: Literal["env", "buffer", "init"] = "env"
     rollout_length: int | None = None
     steps_per_rollout: int | None = None
@@ -220,6 +225,10 @@ class Args:
             raise ValueError(
                 "--predict-reward-terminated cannot be used with OPAX "
                 "(it plans with the env's reward oracle)"
+            )
+        if self.oracle_reward and self.predict_reward_terminated:
+            raise ValueError(
+                "--oracle-reward and --predict-reward-terminated are mutually exclusive"
             )
         if getattr(self.model, "head", None) == "categorical":
             if self.offline:
