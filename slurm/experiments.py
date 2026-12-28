@@ -477,6 +477,61 @@ classic_opax = Experiment(
     ),
 )
 
+# OPAX settings are the original's reacher ones (reacher_exp/hyperparams.yaml and
+# active_exploration_reacher.py); only the run is shorter (original: 100k steps).
+# SAC trains only once the buffer exceeds initial_states_per_update, so the policy
+# is untrained for the first 3 of the 10 rollouts.
+brax_reacher_opax_mue_comparison = Experiment(
+    name="brax_reacher_opax_mue_comparison",
+    configs=(
+        *sweep(
+            env="reacher",
+            label="opax_sac",
+            agent="opax",
+            episode_length=50,
+            steps_per_rollout=1000,
+            max_steps=10_000,
+            opax__planner="sac",
+            opax__num_ensembles=5,
+            opax__hidden_dim=256,
+            opax__num_layers=2,
+            opax__model_lr=1e-3,
+            opax__model_batch_size=64,
+            opax__model_epochs=50,
+            opax__max_model_train_steps=6000,
+            opax__reset_model=False,
+            # sweep() only expands the first "__", so nested fields keep their dot;
+            # network sizes are wrapped in a tuple so they are not swept over.
+            **{
+                "opax__sac.horizon": 10,
+                "opax__sac.steps_per_model_update": 350,
+                "opax__sac.train_steps": 500,
+                "opax__sac.batch_size": 64,
+                "opax__sac.initial_states_per_update": 2000,
+                "opax__sac.actor_features": ((250, 250),),
+                "opax__sac.critic_features": ((250, 250),),
+                "opax__sac.reset_actor_params": True,
+                "opax__sac.reset_optimizer_params_for": 5,
+            },
+        ),
+        *sweep(
+            env="reacher",
+            label="mue",
+            bonus="eig",
+            agent="model-based",
+            oracle_reward=True,
+            episode_length=50,
+            steps_per_rollout=1000,
+            max_steps=10_000,
+            # Same total model gradient steps over the run as OPAX (~40k).
+            model__update_steps=4000,
+        ),
+    ),
+    time_limit="23:59:59",
+    vram_gb=40,
+    description="Comparison of OPAX (SAC) and MUE on Brax reacher, 10k steps. No hyper sweep",
+)
+
 # test experiment for launcher equivalence
 small_experiment = Experiment(
     name="small_experiment",
@@ -535,6 +590,7 @@ EXPERIMENTS: dict[str, Experiment] = {
         classic_opax,
         classic_opaxicem_mue_comparison,
         classic_opaxsac_mue_comparison,
+        brax_reacher_opax_mue_comparison,
         small_experiment,
     )
 }
