@@ -394,7 +394,7 @@ classic_plan_every_cheap_model_long_variants = Experiment(
 )
 
 # compare OPAX and MUE on experiments where OPAX uses iCem
-# plus cartpole where OPAX did not run originally
+# plus cartpole and acrobot where OPAX did not run originally
 classic_opaxicem_mue_comparison = Experiment(
     name="classic_opaxicem_mue_comparison",
     configs=(
@@ -402,6 +402,7 @@ classic_opaxicem_mue_comparison = Experiment(
             env=("CartPole-v1", "Pendulum-v1", "Acrobot-v1"),
             label="opax_icem",
             agent="opax",
+            opax__eval_envs=1,
             max_steps=5000,
         ),
         *sweep(
@@ -413,30 +414,42 @@ classic_opaxicem_mue_comparison = Experiment(
         ),
     ),
     time_limit="23:59:59",
+    vram_gb=40,
     description="Comparison of OPAX and MUE on OPAX' iCEM classic environments. No hyper sweep",
 )
 
-# compare OPAX and MUE on experiments where OPAX uses SAC (mountain car)
-# plus cartpole and acrobot where OPAX did not run originally
+# compare OPAX and MUE on experiments where OPAX uses SAC (continuous mountain car)
+# plus discrete MC, cartpole and acrobot where OPAX did not run originally
 classic_opaxsac_mue_comparison = Experiment(
     name="classic_opaxsac_mue_comparison",
     configs=(
         *sweep(
-            env=(
-                "MountainCar-v0",
-                "MountainCarContinuous-v0",
-                "CartPole-v1",
-                "Acrobot-v1",
-            ),
+            env=("MountainCar-v0", "MountainCarContinuous-v0"),
+            label="opax_sac",
+            agent="opax",
+            opax__planner="sac",
+            opax__num_ensembles=5,
+            opax__hidden_dim=128,
+            steps_per_rollout=200,  # plan every 200 steps like the original
+            max_steps=5000,
+        ),
+        *sweep(
+            env=("CartPole-v1", "Acrobot-v1"),
             label="opax_sac",
             agent="opax",
             opax__planner="sac",
             max_steps=5000,
         ),
         *sweep(
+            env=("MountainCar-v0", "MountainCarContinuous-v0"),
+            label="mue",
+            bonus="eig",
+            agent="model-based",
+            steps_per_rollout=200,
+            max_steps=5000,
+        ),
+        *sweep(
             env=(
-                "MountainCar-v0",
-                "MountainCarContinuous-v0",
                 "CartPole-v1",
                 "Acrobot-v1",
             ),
@@ -446,7 +459,7 @@ classic_opaxsac_mue_comparison = Experiment(
             max_steps=5000,
         ),
     ),
-    time_limit="23:59:59",
+    time_limit="2:59:59",
     description="Comparison of OPAX and MUE on OPAX' SAC classic environments. No hyper sweep",
 )
 
