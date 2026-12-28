@@ -425,8 +425,20 @@ def main(args: Args):
     if is_model_free:
         agent = ModelFreeAgent(rollout_config, env, env_params, loggers, args.solver)
     elif is_opax:
+        if is_brax:
+            uncertainty_points = val_data[:2]
+        else:
+            uncertainty_points = validation.generate_opax_uncertainty_points(
+                base_env, single_env_params, args.env
+            )
         agent = OpaxAgent(
-            args.opax, env, env_params, obs_dim, loggers, val_data=val_data
+            args.opax,
+            env,
+            env_params,
+            obs_dim,
+            loggers,
+            val_data=val_data,
+            uncertainty_points=uncertainty_points,
         )
     else:
         # Offline has no real env to reset; "env" falls back to the dataset's

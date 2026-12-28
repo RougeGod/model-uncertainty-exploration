@@ -257,8 +257,18 @@ class OpaxAgent:
     on_policy: ClassVar[bool] = False
 
     def __init__(
-        self, config: OpaxConfig, env, env_params, obs_dim, loggers, val_data=None
+        self,
+        config: OpaxConfig,
+        env,
+        env_params,
+        obs_dim,
+        loggers,
+        val_data=None,
+        uncertainty_points=None,
     ):
+        # (obs, action) from validation.generate_opax_uncertainty_points, in the buffer
+        # layout: logs the original's validation uncertainty after every update.
+        self.uncertainty_points = uncertainty_points
         # Held-out transitions (validation.generate_validation_data), as for MUE: logs
         # validation/dynamics_mae after every update. Actions in the buffer layout.
         self.val_data = val_data
@@ -369,10 +379,54 @@ class OpaxAgent:
         self._update = jax.jit(
             update_batched, static_argnames=("train_sac", "reset_agent")
         )
+        self._uncertainty_metrics = jax.jit(jax.vmap(self.uncertainty_metrics))
 
     def init(self, keys: jax.Array) -> OpaxState:
         """keys: (B,) seed keys -> OpaxState with a leading B axis on every leaf."""
-        return jax.vmap(self.initialize_model)(keys)
+        state = jax.vmap(self.initialize_model)(keys)
+        self._log_uncertainty(state, 0)
+        return state
+
+    def uncertainty_metrics(
+        self, model_params, props: ModelProperties
+    ) -> dict[str, jax.Array]:
+        """One seed. The original's ModelBasedTrainer.validate_model, same names.
+
+        The epistemic std is the ensemble's disagreement on the next obs, in raw obs
+        units, summed over obs dims and not scaled by the calibration alpha."""
+        obs, action = self.uncertainty_points
+        zeros = jnp.zeros(obs.shape[0])
+        means, stds = self.model.predict_raw(
+            model_params,
+            OpaxTransition(
+                obs=obs,
+                action=self.codec.from_buffer(action).astype(jnp.float32),
+                next_obs=jnp.zeros_like(obs),
+                reward=zeros,
+                done=zeros,
+            ),
+            model_props=props,
+        )
+        eps_std = jnp.std(means, axis=0)
+        al_std = jnp.sqrt(jnp.mean(jnp.square(stds), axis=0))
+        info_gain = jnp.log(1 + jnp.square(eps_std / (al_std + 1e-6))).sum(axis=-1)
+        eps_std = eps_std.sum(axis=-1)
+        return {
+            "validation_al_std": al_std.sum(axis=-1).mean(),
+            "validation_eps_std_mean": eps_std.mean(),
+            "validation_eps_std_max": eps_std.max(),
+            "validation_eps_std_std": eps_std.std(),
+            "max_info_gain": info_gain.max(),
+            "mean_info_gain": info_gain.mean(),
+        }
+
+    def _log_uncertainty(self, state: OpaxState, step: int) -> None:
+        if self.uncertainty_points is None:
+            return
+        metrics = self._uncertainty_metrics(state.model_params, state.model_props)
+        for name, values in metrics.items():
+            for b, logger in enumerate(self.loggers):
+                logger.log_scalar(f"opax/{name}", values[b], step)
 
     # initializes an OpaxState with identity scaling and default parameters
     def initialize_model(self, key: jax.Array):
@@ -617,6 +671,7 @@ class OpaxAgent:
                 logger.log_scalar(
                     "validation/dynamics_mae", metrics["dynamics_mae"][b], step
                 )
+        self._log_uncertainty(new_state, step)
         return new_state
 
     def _update_one(
