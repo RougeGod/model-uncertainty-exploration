@@ -647,10 +647,15 @@ class OpaxAgent:
         else:
             bias_obs, scale_obs = props.bias_obs, props.scale_obs
             bias_out, scale_out = props.bias_out, props.scale_out
-        # Actions stay identity: model-space actions are already in [-1, 1], and a
-        # data std would collapse to the floor whenever the buffer holds one action
-        # value (e.g. a single discrete action), blowing up every other planned action.
-        bias_act, scale_act = props.bias_act, props.scale_act
+        # Box actions are normalized by the buffer's mean/std, as the original
+        # (action_normalize=True). Discrete actions (no counterpart in the original)
+        # stay identity: bin centres are already in [-1, 1], and the std would collapse
+        # to the floor whenever the buffer holds a single action, blowing up every
+        # other planned action.
+        if config.normalize and not self.codec.discrete:
+            bias_act, scale_act = mean_std(action)
+        else:
+            bias_act, scale_act = props.bias_act, props.scale_act
 
         # Training data is normalized here: BayesianDynamicsModel._train uses it as
         # given. (Planning passes raw obs; the model normalizes internally with props.)
