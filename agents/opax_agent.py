@@ -228,6 +228,9 @@ class OpaxState(NamedTuple):
     model_props: ModelProperties
     # SAC policies (--opax.planner sac); None under iCEM.
     sac: SacState | None = None
+    # iCEM's last exploration plan (horizon, planning_dim), which the next one starts
+    # from. As the original, never cleared: it carries over episodes and model updates.
+    warm_start: jax.Array | None = None
 
 
 @struct.dataclass(frozen=True)
@@ -236,6 +239,8 @@ class OpaxPolicy:
     model_props: ModelProperties
     # SAC policies (--opax.planner sac); None under iCEM, which plans with the model.
     sac: SacState | None = None
+    # OpaxState.warm_start; None under SAC and for evaluation, which starts from zeros.
+    warm_start: jax.Array | None = None
     # Static (part of the pytree structure, not a leaf) so the rollout can branch on it
     # with a plain `if` and jit compiles explore and eval rollouts separately.
     evaluation: bool = struct.field(pytree_node=False, default=False)
@@ -373,11 +378,13 @@ class OpaxAgent:
     def initialize_model(self, key: jax.Array):
         props = initial_model_props(self.obs_dim, self.act_dim, ())
         params = self.model.init_params(key)
-        sac_state = None
+        sac_state = warm_start = None
         if self.sac is not None:
             # fold_in leaves `key` (and so the model's init) as it was under iCEM.
             sac_state = self.sac.init_state(jax.random.fold_in(key, 1))
-        return OpaxState(params, params, props, sac_state)
+        else:
+            warm_start = jnp.zeros((self.optimizer.horizon, self.planning_dim))
+        return OpaxState(params, params, props, sac_state, warm_start)
 
     def explore_policy(self, agent_state: OpaxState) -> "OpaxPolicy":
         return self.policy(agent_state, evaluation=False)
@@ -391,8 +398,13 @@ class OpaxAgent:
             model_params=agent_state.model_params,
             model_props=agent_state.model_props,
             sac=agent_state.sac,
+            warm_start=None if evaluation else agent_state.warm_start,
             evaluation=evaluation,
         )
+
+    def after_rollout(self, agent_state: OpaxState, policy: OpaxPolicy) -> OpaxState:
+        """Keep the last exploration plan for the next rollout (run_online's hook)."""
+        return agent_state._replace(warm_start=policy.warm_start)
 
     def make_rollout(self, config, env, env_params, training=True):
         """Real-env rollout that plans with iCEM at every step (MPC).
@@ -513,33 +525,39 @@ class OpaxAgent:
                     step_keys, env_state, action, env_params
                 )
 
-                # The env auto-resets on done, so that env's old plan no longer applies.
-                done = jnp.logical_or(terminated, truncated)
-                warm = jax.tree.map(
-                    lambda w: jnp.where(
-                        done.reshape((num_envs,) + (1,) * (w.ndim - 1)), 0.0, w
-                    ),
-                    warm,
-                )
+                # Evaluation starts every episode afresh. Exploration keeps its plan when
+                # the env auto-resets, as the original.
+                if policy.evaluation:
+                    done = jnp.logical_or(terminated, truncated)
+                    warm = jax.tree.map(
+                        lambda w: jnp.where(
+                            done.reshape((num_envs,) + (1,) * (w.ndim - 1)), 0.0, w
+                        ),
+                        warm,
+                    )
 
                 transition = to_transition(
                     obs, action, reward, terminated, truncated, info
                 )
                 return (warm, env_state, next_obs, rng), transition
 
-            # Fresh warm start for every rollout: zeros of the planner's sequence shape,
-            # one per env (eval keeps one sequence per model; there is one model).
+            # One warm start per env (eval keeps one sequence per model; there is one
+            # model). Exploration continues from the last rollout's plan, eval from zeros.
+            plan = policy.warm_start
+            if plan is None:
+                plan = jnp.zeros((horizon, planning_dim), jnp.float32)
             warm = BestSequences(
                 evaluation_sequences=jnp.zeros(
                     (num_envs, 1, horizon, planning_dim), jnp.float32
                 ),
-                exploration_sequence=jnp.zeros(
-                    (num_envs, horizon, planning_dim), jnp.float32
-                ),
+                exploration_sequence=jnp.broadcast_to(plan, (num_envs, *plan.shape)),
             )
-            (_, env_state, obs, rng), traj_batch = jax.lax.scan(
+            (warm, env_state, obs, rng), traj_batch = jax.lax.scan(
                 env_step, (warm, env_state, obs, rng), None, length=config["NUM_STEPS"]
             )
+            if not policy.evaluation:
+                # The original keeps the first env's plan (we explore with one env).
+                policy = policy.replace(warm_start=warm.exploration_sequence[0])
             return (policy, env_state, obs, rng), traj_batch
 
         return rollout
@@ -755,7 +773,9 @@ class OpaxAgent:
                 model_props=new_props,
                 reset_agent=reset_agent,
             )
-        new_state = OpaxState(params, state.initial_model_params, new_props, sac_state)
+        new_state = state._replace(
+            model_params=params, model_props=new_props, sac=sac_state
+        )
         return new_state, metrics
 
     def save(self, agent_state: OpaxState, seed_dir: str, b: int) -> None:

@@ -42,7 +42,9 @@ class Agent[S, P](Protocol):
     in runner_state[0] (a PPO PolicyState for the model-based/model-free agents, an
     OpaxPolicy for OPAX). Its leaves keep the leading seed axis.
 
-    Optional hook (not a Protocol member, so agents without it still conform):
+    Optional hooks (not Protocol members, so agents without them still conform):
+    ``after_rollout(agent_state, policy)`` returns the agent state to continue with,
+    given the policy as the real-env rollout left it.
     ``make_rollout(config, env, env_params, training)``, a RolloutFactory with the same
     contract as ppo.make_rollout: runner_state = (policy, env_state, obs, rng) for one
     seed, returning (runner_state, ppo.Transition with (T, E, ...) leaves). run_online

@@ -117,11 +117,14 @@ def run_online(
 
     for rollout in range(num_rollouts):
         t0 = time.perf_counter()
-        (_, *runner_state), traj_batch = _rollout(
+        (policy, *runner_state), traj_batch = _rollout(
             (agent.explore_policy(agent_state), *runner_state), env_params
         )
         jax.block_until_ready(traj_batch)
         rollout_s = time.perf_counter() - t0
+        # Optional hook: OPAX keeps its planner's last plan for the next rollout.
+        if hasattr(agent, "after_rollout"):
+            agent_state = agent.after_rollout(agent_state, policy)
 
         collated = jax.vmap(collate_rollout)(traj_batch)  # (B, T*E, ...)
         buffer = append(buffer, collated, jnp.asarray(size))
