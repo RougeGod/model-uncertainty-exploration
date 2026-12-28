@@ -223,7 +223,8 @@ def initial_model_props(
 
 class OpaxState(NamedTuple):
     model_params: Any
-    model_opt_state: Any
+    # This seed's untrained ensemble, never changed: what every model reset returns to.
+    initial_model_params: Any
     model_props: ModelProperties
     # SAC policies (--opax.planner sac); None under iCEM.
     sac: SacState | None = None
@@ -372,12 +373,11 @@ class OpaxAgent:
     def initialize_model(self, key: jax.Array):
         props = initial_model_props(self.obs_dim, self.act_dim, ())
         params = self.model.init_params(key)
-        opt_state = self.model.init_opt_state(params)
         sac_state = None
         if self.sac is not None:
             # fold_in leaves `key` (and so the model's init) as it was under iCEM.
             sac_state = self.sac.init_state(jax.random.fold_in(key, 1))
-        return OpaxState(params, opt_state, props, sac_state)
+        return OpaxState(params, params, props, sac_state)
 
     def explore_policy(self, agent_state: OpaxState) -> "OpaxPolicy":
         return self.policy(agent_state, evaluation=False)
@@ -620,11 +620,14 @@ class OpaxAgent:
         train_sac / reset_agent (static) train the SAC agents in the refit model, as
         SACOptimizer.train(reset_agent=...); both are False under iCEM."""
         config = self.config
-        reset_key, train_key, val_key = jax.random.split(key, 3)
-        params, opt_state = state.model_params, state.model_opt_state
-        if config.reset_model:  # static: OPAX retrains from scratch every update
-            params = self.model.init_params(reset_key)
-            opt_state = self.model.init_opt_state(params)
+        train_key, val_key = jax.random.split(key)
+        # As the original: a reset returns to the seed's own initial parameters, not a
+        # fresh draw. The optimizer state is cleared every update, reset or not
+        # (the original's reset_model_opt_state=True).
+        params = (
+            state.initial_model_params if config.reset_model else state.model_params
+        )
+        opt_state = self.model.init_opt_state(params)
 
         # Model space: unit-scale (Box) or bin-centre (Discrete) actions. The model
         # predicts the change in obs when pred_diff, else the next obs.
@@ -752,7 +755,8 @@ class OpaxAgent:
                 model_props=new_props,
                 reset_agent=reset_agent,
             )
-        return OpaxState(params, opt_state, new_props, sac_state), metrics
+        new_state = OpaxState(params, state.initial_model_params, new_props, sac_state)
+        return new_state, metrics
 
     def save(self, agent_state: OpaxState, seed_dir: str, b: int) -> None:
         """Model parameters and normalizer/calibration for seed b, under
