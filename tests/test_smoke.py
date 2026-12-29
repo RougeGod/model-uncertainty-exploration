@@ -203,6 +203,15 @@ CASES = {
         steps_per_rollout=20,
         opax=TINY_OPAX,
     ),
+    # Discrete actions: ActionCodec snaps continuous plans to one bin per action.
+    "opax-icem-cartpole-2seeds": Args(
+        env="CartPole-v1",
+        agent="opax",
+        num_seeds=2,
+        max_steps=40,
+        steps_per_rollout=20,
+        opax=TINY_OPAX,
+    ),
     "pendulum-every-tenth": Args(
         env="Pendulum-v1", num_seeds=2, steps_per_rollout=20, max_steps=200
     ),
