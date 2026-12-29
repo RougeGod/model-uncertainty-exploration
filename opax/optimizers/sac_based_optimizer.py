@@ -119,7 +119,7 @@ class SACOptimizer(DummyPolicyOptimizer):
         evaluation_samples: int = 100,
         evaluation_horizon: int = 100,
         use_best_trained_policy: bool = False,
-        use_bugged_rng: bool = True,
+        use_bugged_rng: bool = False,
         *args,
         **kwargs,
     ):

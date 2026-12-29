@@ -104,7 +104,7 @@ class OpaxSACConfig:
 
     # Reproduce the original's RNG bugs: zero-key init and reset for every seed and
     # agent, and one shared training key for all agents.
-    use_bugged_rng: bool = True
+    use_bugged_rng: bool = False
     # Simulated rollout length per initial state (hyperparams.yaml: horizon). Separate
     # from OpaxConfig.horizon, which is iCEM's planning horizon.
     horizon: int = 4
