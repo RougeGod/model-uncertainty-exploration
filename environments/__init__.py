@@ -28,26 +28,27 @@ class PendulumWrapper(StateReconstructionWrapper):
 
 
 class MountainCarWrapper(StateReconstructionWrapper):
+    constant_reward = True
+
     def get_state(self, obs, last_action, time, next_obs=None, params=None):
         from gymnax.environments.classic_control.mountain_car import EnvState
 
         return EnvState(position=obs[0], velocity=obs[1], time=time)
 
     def get_reward(self, state, action, next_state, terminated, params):
-        # 0 at the goal (as Acrobot), so planners that ignore termination (OPAX)
-        # still see a reward signal; unchanged for agents that end episodes there.
-        return -1.0 * (1 - terminated)
+        return jnp.array(-1.0)
 
 
 class NoisyMountainCarWrapper(StateReconstructionWrapper):
+    constant_reward = True
+
     def get_state(self, obs, last_action, time, next_obs=None, params=None):
         from noisy_mountain_car import EnvState
 
         return EnvState(position=obs[0], velocity=obs[1], time=time, noise=obs[2])
 
     def get_reward(self, state, action, next_state, terminated, params):
-        # 0 at the goal, as MountainCarWrapper.
-        return -1.0 * (1 - terminated)
+        return jnp.array(-1.0)
 
 
 class MountainCarContinuousWrapper(StateReconstructionWrapper):
@@ -106,6 +107,8 @@ class BraxStateReconstructionWrapper(StateReconstructionWrapper):
 
 class InvertedPendulumBraxWrapper(BraxStateReconstructionWrapper):
     """obs = [cart_pos, pole_angle, cart_vel, pole_ang_vel]"""
+
+    constant_reward = True
 
     def obs_to_reward_terminated(self, obs, action, next_obs, params):
         terminated = jnp.abs(next_obs[1]) > 0.2

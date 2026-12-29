@@ -104,8 +104,10 @@ class OracleReward:
     BayesianDynamicsModel/HUCRLModel call ``predict(obs, action, next_obs, rng)`` once per
     particle with unbatched obs (obs_dim,) and a model-space action (act_dim,) that is
     already snapped. The env's own reward oracle (``obs_to_reward_terminated``, from the
-    state-reconstruction wrappers or the Brax wrapper) gives the reward; termination is
-    dropped because iCEM ignores it.
+    state-reconstruction wrappers or the Brax wrapper) gives the reward. The planners
+    ignore termination, so where the reward is constant (``env.constant_reward``) every
+    plan would tie; there, terminal states give 0 instead. Elsewhere the env's reward is
+    used as is: it may pay out on termination (MountainCarContinuous's +100).
 
     ``env_params`` must be a single (unbatched) params object, e.g.
     ``seed_slice(env_params, 0)``. The model's jitted evaluate functions capture this
@@ -122,6 +124,7 @@ class OracleReward:
         self.env = env
         self.env_params = env_params
         self.codec = codec
+        self.zero_at_termination = getattr(env, "constant_reward", False)
 
     def predict(
         self,
@@ -130,9 +133,11 @@ class OracleReward:
         next_obs: jax.Array,
         rng: jax.Array | None = None,
     ) -> jax.Array:
-        reward, _ = self.env.obs_to_reward_terminated(
+        reward, terminated = self.env.obs_to_reward_terminated(
             obs, self.codec.to_env(action), next_obs, self.env_params
         )
+        if self.zero_at_termination:
+            reward = jnp.where(terminated, 0.0, reward)
         return jnp.asarray(reward, jnp.float32)
 
 
