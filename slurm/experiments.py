@@ -532,6 +532,78 @@ brax_reacher_opax_mue_comparison = Experiment(
     description="Comparison of OPAX (SAC) and MUE on Brax reacher, 10k steps. No hyper sweep",
 )
 
+# OPAX settings the original shares between its half_cheetah_exp and swimmer_exp.
+_OPAX_ICEM_BRAX = {
+    "label": "opax_icem",
+    "agent": "opax",
+    "steps_per_rollout": 100,
+    "max_steps": 5000,
+    "eval_every": 500,
+    "opax__planner": "icem",
+    "opax__num_steps": 5,
+    "opax__n_particles": 10,
+    "opax__num_ensembles": 5,
+    "opax__hidden_dim": 256,
+    "opax__num_layers": 4,
+    "opax__model_lr": 5e-5,
+    "opax__model_batch_size": 64,
+    "opax__model_epochs": 50,
+    "opax__max_model_train_steps": 7500,
+    "opax__reset_model": False,
+    "opax__eval_envs": 1,
+}
+# opax defaults for (dm_control) halfcheetah.
+# good starting points for the other envs
+_OPAX_ICEM_HALFCHEETAH = {
+    "opax__num_samples": 200,
+    "opax__num_elites": 20,
+    "opax__horizon": 10,
+}
+
+# Schedule of mujoco_h160 (plan every 100 steps of the 1000-step episode, 5 episodes).
+# eval_every keeps OPAX, which plans at every eval step, from evaluating 50 times.
+# The original OPAX has no inverted pendulums; they use its halfcheetah settings.
+brax_opax_mue_comparison = Experiment(
+    name="brax_opax_mue_comparison",
+    configs=(
+        *sweep(
+            env="swimmer",
+            **_OPAX_ICEM_BRAX,
+            opax__num_samples=250,
+            opax__num_elites=25,
+            opax__horizon=15,
+        ),
+        *sweep(
+            env=("inverted_pendulum", "inverted_double_pendulum", "halfcheetah"),
+            **_OPAX_ICEM_BRAX,
+            **_OPAX_ICEM_HALFCHEETAH,
+        ),
+        *sweep(
+            env=(
+                "halfcheetah",
+                "swimmer",
+                "inverted_pendulum",
+                "inverted_double_pendulum",
+            ),
+            label="mue",
+            bonus="eig",
+            agent="model-based",
+            oracle_reward=True,
+            steps_per_rollout=100,
+            max_steps=5000,
+            eval_every=500,
+            # Same total model gradient steps over the run as OPAX (~100k).
+            model__update_steps=2000,
+        ),
+    ),
+    time_limit="11:59:59",
+    vram_gb=40,
+    description=(
+        "Comparison of OPAX (iCEM) and MUE on Brax; plan every 100 steps of the "
+        "1000-step episode, 5 episodes. No hyper sweep"
+    ),
+)
+
 # test experiment for launcher equivalence
 small_experiment = Experiment(
     name="small_experiment",
@@ -591,6 +663,7 @@ EXPERIMENTS: dict[str, Experiment] = {
         classic_opaxicem_mue_comparison,
         classic_opaxsac_mue_comparison,
         brax_reacher_opax_mue_comparison,
+        brax_opax_mue_comparison,
         small_experiment,
     )
 }
