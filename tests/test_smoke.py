@@ -188,6 +188,14 @@ CASES = {
             ),
         ),
     ),
+    "opax-icem-brax-terminating": Args(
+        env="inverted_double_pendulum",
+        agent="opax",
+        episode_length=50,
+        max_steps=80,
+        steps_per_rollout=40,
+        opax=dataclasses.replace(TINY_OPAX, reset_model=False, eval_envs=1),
+    ),
     "opax-icem-pendulum": Args(
         env="Pendulum-v1",
         agent="opax",
