@@ -552,6 +552,7 @@ _OPAX_ICEM_BRAX = {
     "opax__reset_model": False,
     "opax__eval_envs": 1,
 }
+
 # opax defaults for (dm_control) halfcheetah.
 # good starting points for the other envs
 _OPAX_ICEM_HALFCHEETAH = {
@@ -572,6 +573,7 @@ brax_opax_mue_comparison = Experiment(
             opax__num_samples=250,
             opax__num_elites=25,
             opax__horizon=15,
+            opax__deterministic_env=False,
         ),
         *sweep(
             env=("inverted_pendulum", "inverted_double_pendulum", "halfcheetah"),
