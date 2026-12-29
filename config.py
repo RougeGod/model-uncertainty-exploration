@@ -207,6 +207,7 @@ class Args:
     offline: bool = False
     dataset: str = "plant-data/visu-v27"
     debug: bool = False
+    model_free: bool = False
     log_dir: str | None = None
     label: str = ""
     ppo: PPOConfig = field(default_factory=PPOConfig)
@@ -215,6 +216,10 @@ class Args:
     opax: OpaxConfig = field(default_factory=OpaxConfig)
 
     def __post_init__(self):
+        if self.model_free and self.agent != "model-free":
+            raise ValueError(
+                "--model-free is a deprecated option. Please pass --agent model-free instead."
+            )
         if (self.agent != "model-based") and self.offline:
             raise ValueError(f"--agent {self.agent} needs an online env")
         if (self.agent != "model-based") and self.explore_bonus == "rnd":

@@ -416,7 +416,7 @@ def main(args: Args):
         args_flat = {
             k: v
             for k, v in dataclasses.asdict(args).items()
-            if k not in ("ppo", "model", "rnd", "opax")
+            if k not in ("ppo", "model", "rnd", "opax", "model_free")
         }
         args_flat["model"] = args.model.name
         args_flat["seed"] = int(seeds[b])
