@@ -138,8 +138,9 @@ class OpaxSACConfig:
 
 @dataclass(frozen=True)
 class OpaxConfig:
-    """Opax agent (--opax) and its planner hyperparameters"""
+    """Opax agent (--agent opax) and its planner hyperparameters"""
 
+    name: ClassVar[str] = "opax"
     planner: Literal["icem", "sac"] = "icem"
     # if using sac, its settings; ignored by iCEM
     sac: OpaxSACConfig = field(default_factory=OpaxSACConfig)
@@ -154,11 +155,12 @@ class OpaxConfig:
     exponent: float = 0.25  # colored-noise exponent beta
     horizon: int = 20
     normalize: bool = True
-    # model configuration. Defaults follow the paper's Pendulum-v1 column
+    # model configuration. Defaults follow the paper's Pendulum-v1 column.
     # Each update trains for ceil(buffer size * model_epochs / model_batch_size)
     # gradient steps, capped at max_model_train_steps, as the original
     # ModelBasedAgent.train_step.
     model_lr: float = 5e-4
+
     model_batch_size: int = 64
     model_epochs: int = 50
     max_model_train_steps: int = 5000
@@ -193,9 +195,10 @@ class Args:
     explore_bonus: Literal["std", "eig", "rnd"] = "eig"
     predict_reward_terminated: bool = False
     # Brax only: use the env's known reward/termination instead of learning them.
-    # OPAX always does.
+    # Required when using OPAX.
     oracle_reward: bool = False
     # Brax only: steps per episode; None keeps Brax's 1000.
+
     episode_length: int | None = None
     reset_source: Literal["env", "buffer", "init"] = "env"
     rollout_length: int | None = None
