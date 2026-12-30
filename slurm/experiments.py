@@ -424,7 +424,7 @@ classic_opaxsac_mue_comparison = Experiment(
     name="classic_opaxsac_mue_comparison",
     configs=(
         *sweep(
-            env=("MountainCar-v0", "MountainCarContinuous-v0"),
+            env=("MountainCar-v0", "MountainCarContinuous-v0", "NoisyMountainCar-v0"),
             label="opax_sac",
             agent="opax",
             opax__planner="sac",
@@ -441,7 +441,7 @@ classic_opaxsac_mue_comparison = Experiment(
             max_steps=5000,
         ),
         *sweep(
-            env=("MountainCar-v0", "MountainCarContinuous-v0"),
+            env=("MountainCar-v0", "MountainCarContinuous-v0", "NoisyMountainCar-v0"),
             label="mue",
             bonus="eig",
             agent="model-based",
