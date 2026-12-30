@@ -481,16 +481,22 @@ classic_opax = Experiment(
 # active_exploration_reacher.py); only the run is shorter (original: 100k steps).
 # SAC trains only once the buffer exceeds initial_states_per_update, so the policy
 # is untrained for the first 3 of the 10 rollouts.
-brax_reacher_opax_mue_comparison = Experiment(
-    name="brax_reacher_opax_mue_comparison",
+brax_opaxsac_mue_comparison = Experiment(
+    name="brax_opaxsac_mue_comparison",
     configs=(
         *sweep(
-            env="reacher",
+            env=(
+                "reacher",
+                "halfcheetah",
+                "swimmer",
+                "inverted_pendulum",
+                "inverted_double_pendulum",
+            ),
             label="opax_sac",
             agent="opax",
             episode_length=50,
             steps_per_rollout=1000,
-            max_steps=10_000,
+            max_steps=50_000,
             opax__planner="sac",
             opax__num_ensembles=5,
             opax__hidden_dim=256,
@@ -503,7 +509,7 @@ brax_reacher_opax_mue_comparison = Experiment(
             # sweep() only expands the first "__", so nested fields keep their dot;
             # network sizes are wrapped in a tuple so they are not swept over.
             **{
-                "opax__sac.horizon": 10,
+                "opax__sac.horizon": (10, 20, 40),
                 "opax__sac.steps_per_model_update": 350,
                 "opax__sac.train_steps": 500,
                 "opax__sac.batch_size": 64,
@@ -529,7 +535,7 @@ brax_reacher_opax_mue_comparison = Experiment(
     ),
     time_limit="23:59:59",
     vram_gb=40,
-    description="Comparison of OPAX (SAC) and MUE on Brax reacher, 10k steps. No hyper sweep",
+    description="Comparison of OPAX (SAC) and MUE on Brax, 10k steps.",
 )
 
 # OPAX settings the original shares between its half_cheetah_exp and swimmer_exp.
@@ -664,7 +670,7 @@ EXPERIMENTS: dict[str, Experiment] = {
         classic_opax,
         classic_opaxicem_mue_comparison,
         classic_opaxsac_mue_comparison,
-        brax_reacher_opax_mue_comparison,
+        brax_opaxsac_mue_comparison,
         brax_opax_mue_comparison,
         small_experiment,
     )
