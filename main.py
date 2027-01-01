@@ -20,6 +20,7 @@ from config import Args, model_config_dict, ppo_config_dict
 from data import collate_rollout
 from environments import BRAX_BACKENDS, BRAX_ENVS, make_state_reconstruction_wrapper
 from environments.bsuite.deep_sea import DeepSea
+from environments.d4rl_remote import D4RL_ENVS, make_d4rl_env
 from logger import ExperimentLogger, log_eval, log_time
 from model_env import ModelEnvironment
 from models.base import head_out_features
@@ -329,10 +330,15 @@ def main(args: Args):
         discrete_obs = False
 
     else:
-        is_brax = args.env in BRAX_ENVS
-        if not is_brax and (args.oracle_reward or args.episode_length is not None):
+        # D4RL envs share the Brax path: physics state not reconstructible from
+        # obs, validation data from rollout transitions.
+        is_brax = args.env in BRAX_ENVS or args.env in D4RL_ENVS
+        # D4RL envs already default to the oracle reward; their episode length is fixed.
+        if args.env not in BRAX_ENVS and (
+            args.oracle_reward or args.episode_length is not None
+        ):
             raise ValueError("--oracle-reward and --episode-length are Brax-only")
-        if is_brax:
+        if args.env in BRAX_ENVS:
             backend = BRAX_BACKENDS.get(args.env, "positional")
             base_env = BraxGymnaxWrapper(
                 args.env,
@@ -344,6 +350,12 @@ def main(args: Args):
             single_env_params = base_env.default_params
             if args.agent == "opax" or args.oracle_reward:
                 base_env = make_state_reconstruction_wrapper(base_env, args.env)
+        elif args.env in D4RL_ENVS:
+            # Wrapped here to expose the oracle obs_to_reward_terminated.
+            base_env = make_state_reconstruction_wrapper(
+                make_d4rl_env(args.env), args.env
+            )
+            single_env_params = base_env.default_params
         elif args.env.startswith("DeepSea-"):
             base_env = DeepSea(int(args.env.split("-")[1]))
             single_env_params = base_env.default_params
