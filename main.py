@@ -499,6 +499,8 @@ def main(args: Args):
             "NUM_ENVS": args.opax.eval_envs if is_opax else 100,
             "NUM_STEPS": single_env_params.max_steps_in_episode,
         }
+        if args.eval_episodes is not None:
+            eval_config["NUM_ENVS"] = args.eval_episodes
         hparams_extra = {"rollout": rollout_config, "eval": eval_config}
 
     dt = datetime.now()
