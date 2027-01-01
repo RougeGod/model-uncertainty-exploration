@@ -29,12 +29,13 @@ def _update(agent, state, train_steps, seed):
     return state
 
 
+@pytest.mark.parametrize("model", ["ensemble", "enn"])
 @pytest.mark.parametrize("reset_model", [True, False])
-def test_update_starts_from_initial_or_last_params(reset_model):
+def test_update_starts_from_initial_or_last_params(reset_model, model):
     env, params = gymnax.make("Pendulum-v1")
     env = make_state_reconstruction_wrapper(env, "Pendulum-v1")
     batched = jax.tree.map(lambda x: jnp.broadcast_to(x, (1, *jnp.shape(x))), params)
-    config = OpaxConfig(**TINY, reset_model=reset_model)
+    config = OpaxConfig(**TINY, reset_model=reset_model, model=model)
     agent = OpaxAgent(config, env, batched, 3, [])
 
     initial = agent.initialize_model(jax.random.key(0))
