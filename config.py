@@ -204,6 +204,7 @@ class Args:
     rollout_length: int | None = None
     steps_per_rollout: int | None = None
     eval_every: int | None = None
+    eval_greedy: bool = False
     # Parallel episodes per evaluation (None: 100). Lower it for the D4RL envs,
     # whose physics runs on CPU (environments/d4rl_remote.py).
     eval_episodes: int | None = None

@@ -498,6 +498,7 @@ def main(args: Args):
             # MPC eval plans at every step of every env, so OPAX uses fewer envs.
             "NUM_ENVS": args.opax.eval_envs if is_opax else 100,
             "NUM_STEPS": single_env_params.max_steps_in_episode,
+            "GREEDY": args.eval_greedy,
         }
         if args.eval_episodes is not None:
             eval_config["NUM_ENVS"] = args.eval_episodes
