@@ -52,6 +52,8 @@ def run_original(path, *args):
         "JAX_PLATFORMS": "cpu",
         "WANDB_MODE": "disabled",
     }
+    # main.main sets flags for our JAX; the original's aborts on those it doesn't know.
+    env.pop("XLA_FLAGS", None)
     done = subprocess.run(
         [PYTHON, SCRIPT, path, *args],
         env=env,

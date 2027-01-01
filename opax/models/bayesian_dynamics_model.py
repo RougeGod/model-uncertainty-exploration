@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from jaxtyping import PyTree
 
 from opax.models.dynamics_model import DynamicsModel, ModelSummary
-from opax.utils.models import FSVGDEnsemble, ProbabilisticEnsembleModel
+from opax.utils.models import EpinetModel, FSVGDEnsemble, ProbabilisticEnsembleModel
 from opax.utils.replay_buffer import Transition
 from opax.utils.type_aliases import ModelProperties, default_model_properties
 from opax.utils.utils import gaussian_log_likelihood, sample_normal_dist
@@ -60,6 +60,7 @@ class BayesianDynamicsModel(DynamicsModel):
         sig_max: float = 1e3,
         deterministic: bool = False,
         seed: int = 0,
+        model_kwargs: dict | None = None,
         *args,
         **kwargs,
     ):
@@ -68,8 +69,8 @@ class BayesianDynamicsModel(DynamicsModel):
         :param obs_dim: int, flat observation dimension
         :param act_dim: int, model-space action dimension (the applied action, without HUCRL's eta)
         :param reward_model: object with predict(obs, action, next_obs, rng) -> reward
-        :param model_class: str, indicates the type of model being used FSVGD vs ensembles
-        :param num_ensemble: int, number of ensembles
+        :param model_class: str, indicates the type of model being used: FSVGD, ensembles or epinet
+        :param num_ensemble: int, number of ensembles (epinet: of epistemic indices)
         :param hidden_dim: int, width of each hidden layer (networks.MLP)
         :param num_layers: int, number of hidden layers (networks.MLP)
         :param activation: str, name of an flax.nnx activation, e.g. "swish"
@@ -79,6 +80,7 @@ class BayesianDynamicsModel(DynamicsModel):
         :param sig_max: float, maximal aleatoric std
         :param deterministic: bool, boolean to indicate if the model is deterministic or probabilistic
         :param seed: int, seed for model initialization
+        :param model_kwargs: dict, extra arguments of the chosen model class
         :param args:
         :param kwargs:
         """
@@ -89,9 +91,12 @@ class BayesianDynamicsModel(DynamicsModel):
             model_cls = ProbabilisticEnsembleModel
         elif model_class == "fSVGDEnsemble":
             model_cls = FSVGDEnsemble
+        elif model_class == "EpinetModel":
+            model_cls = EpinetModel
         else:
             assert False, (
-                "Model class must be ProbabilisticEnsembleModel or fSVGDEnsemble."
+                "Model class must be ProbabilisticEnsembleModel, fSVGDEnsemble or "
+                "EpinetModel."
             )
 
         obs_dim = int(obs_dim)
@@ -109,6 +114,7 @@ class BayesianDynamicsModel(DynamicsModel):
             sig_min=sig_min,
             sig_max=sig_max,
             deterministic=deterministic,
+            **(model_kwargs or {}),
         )
         self.sampling_type = SamplingType()
         self.sampling_idx = jnp.zeros(1)

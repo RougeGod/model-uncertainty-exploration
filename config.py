@@ -144,6 +144,11 @@ class OpaxConfig:
     planner: Literal["icem", "sac"] = "icem"
     # if using sac, its settings; ignored by iCEM
     sac: OpaxSACConfig = field(default_factory=OpaxSACConfig)
+    # World model: OPAX's ensemble, or MUE's ENN architecture trained by OPAX's loop.
+    # With enn, num_ensembles is the number of epistemic indices, hidden_dim and
+    # num_layers set the base network, and epinet the rest. --model is not used.
+    model: Literal["ensemble", "enn"] = "ensemble"
+    epinet: EpinetConfig = field(default_factory=EpinetConfig)
 
     # iCEM configuration. Defaults follow the paper's Pendulum-v1 column
     # different for swimmer and cheetah

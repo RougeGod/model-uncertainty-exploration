@@ -256,7 +256,7 @@ class OpaxAgent:
 
     Exploration plans with the OPAX objective (sum log(1 + sigma_ep^2 / sigma_al^2)) and
     HUCRL optimism; evaluation plans for the env's oracle reward with the mean model.
-    The model is a probabilistic ensemble retrained on the whole buffer every update.
+    The model is retrained on the whole buffer every update.
     """
 
     on_policy: ClassVar[bool] = False
@@ -288,12 +288,23 @@ class OpaxAgent:
         )  # real action, then HUCRL's eta per obs dim
 
         self.codec = action_remapper
+        model_class, model_kwargs = "ProbabilisticEnsembleModel", {}
+        if config.model == "enn":
+            model_class = "EpinetModel"
+            model_kwargs = {
+                "learnable_hidden_dim": config.epinet.learnable_hidden_dim,
+                "prior_hidden_dim": config.epinet.prior_hidden_dim,
+                "index_dim": config.epinet.index_dim,
+                "epinet_num_layers": config.epinet.num_layers,
+                "epinet_activation": config.epinet.activation,
+            }
         self.model = SnappedHUCRLModel(
             codec=action_remapper,
             obs_dim=obs_dim,
             act_dim=self.act_dim,
             reward_model=OracleReward(env, single_env_params, action_remapper),
-            model_class="ProbabilisticEnsembleModel",
+            model_class=model_class,
+            model_kwargs=model_kwargs,
             num_ensemble=config.num_ensembles,
             hidden_dim=config.hidden_dim,
             num_layers=config.num_layers,

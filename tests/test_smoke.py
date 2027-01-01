@@ -212,6 +212,34 @@ CASES = {
         steps_per_rollout=20,
         opax=TINY_OPAX,
     ),
+    "opax-icem-enn-pendulum-2seeds": Args(
+        env="Pendulum-v1",
+        agent="opax",
+        num_seeds=2,
+        max_steps=40,
+        steps_per_rollout=20,
+        opax=dataclasses.replace(TINY_OPAX, model="enn"),
+    ),
+    "opax-sac-enn-pendulum": Args(
+        env="Pendulum-v1",
+        agent="opax",
+        max_steps=40,
+        steps_per_rollout=20,
+        opax=dataclasses.replace(
+            TINY_OPAX,
+            model="enn",
+            planner="sac",
+            sac=OpaxSACConfig(
+                horizon=2,
+                steps_per_model_update=2,
+                train_steps=2,
+                initial_states_per_update=10,
+                batch_size=8,
+                actor_features=(16, 16),
+                critic_features=(16, 16),
+            ),
+        ),
+    ),
     "pendulum-every-tenth": Args(
         env="Pendulum-v1", num_seeds=2, steps_per_rollout=20, max_steps=200
     ),
