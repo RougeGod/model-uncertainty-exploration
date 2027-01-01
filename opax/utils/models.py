@@ -14,7 +14,7 @@ from jax.scipy.stats import multivariate_normal, norm
 from jax.tree_util import register_pytree_node_class
 from jaxtyping import PyTree
 
-from networks import MLP
+from networks import ENN, MLP, effective_fan_in_init
 from opax.utils.utils import gaussian_log_likelihood, rbf_kernel
 
 EPS = 1e-6
@@ -261,6 +261,134 @@ class ProbabilisticEnsembleModel:
 
         cdfs = vmap(calculate_score)(xs, ys)
         return jnp.mean(cdfs, axis=0)
+
+
+class EpinetModel(ProbabilisticEnsembleModel):
+    """MUE's ENN (networks.ENN) as an OPAX model.
+
+    Each of the ``num_ensemble`` "members" is the same network at a different epistemic
+    index z, so ``_predict`` has the ensemble's output shape and everything built on it
+    (mean, epistemic std, calibration) works unchanged. The planning indices are drawn
+    once per seed; training draws a fresh index every step, as MUE does.
+
+    Parameters are a dict:
+      trainable: nnx.State of the base network and the learnable epinet.
+      prior: nnx.State of the epinet's fixed prior networks, never trained or decayed.
+      indices: (num_ensemble, index_dim) planning indices.
+      key: raw PRNG key for the training indices, advanced every step.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        output_dim: int = 1,
+        hidden_dim: int = 256,
+        num_layers: int = 2,
+        activation: str = "swish",
+        sig_min: float = 1e-3,
+        sig_max: float = 1e3,
+        deterministic: bool = False,
+        learnable_hidden_dim: int = 15,
+        prior_hidden_dim: int = 5,
+        index_dim: int = 8,
+        epinet_num_layers: int = 2,
+        epinet_activation: str = "silu",
+        prior_scale: float = 1.0,
+        **kwargs,
+    ):
+        """hidden_dim, num_layers and activation set the base network."""
+        self.index_dim = index_dim
+
+        def make_enn(key: jax.Array) -> ENN:
+            return ENN(
+                input_dim,
+                hidden_dim,
+                learnable_hidden_dim,
+                prior_hidden_dim,
+                2 * output_dim,  # (mean, raw sigma), as the ensemble's members
+                index_dim,
+                num_layers=num_layers,
+                activation=activation,
+                prior_scale=prior_scale,
+                # As models/enn.py for dense inputs.
+                first_kernel_init=effective_fan_in_init(input_dim, input_dim),
+                epinet_num_layers=epinet_num_layers,
+                epinet_activation=epinet_activation,
+                rngs=nnx.Rngs(params=key),
+            )
+
+        # Set before super().__init__, which calls init_params.
+        self._make_enn = make_enn
+        self._is_prior = nnx.PathContains("prior")
+        enn_graphdef, _, _ = nnx.split(
+            nnx.eval_shape(lambda: make_enn(jax.random.key(0))), self._is_prior, ...
+        )
+
+        super().__init__(
+            input_dim=input_dim,
+            output_dim=output_dim,
+            hidden_dim=hidden_dim,
+            num_layers=num_layers,
+            activation=activation,
+            sig_min=sig_min,
+            sig_max=sig_max,
+            deterministic=deterministic,
+            initialize_train_fn=False,
+            **kwargs,
+        )
+
+        def predict_at(params, x, indices):
+            """x (..., input_dim), indices (S, index_dim) -> (S, ..., 2 * output_dim)."""
+            enn = nnx.merge(enn_graphdef, params["prior"], params["trainable"])
+
+            def apply(z, x):
+                # The epinet takes one input at a time.
+                return jnp.vectorize(lambda x: enn(x, z)[1], signature="(i)->(o)")(x)
+
+            return _predict(
+                apply_fn=apply,
+                params=indices,
+                x=x,
+                sig_max=sig_max,
+                sig_min=sig_min,
+                deterministic=deterministic,
+            )
+
+        self._predict = jit(lambda params, x: predict_at(params, x, params["indices"]))
+
+        def train_step(params, opt_state, x, y):
+            key, index_key = jax.random.split(params["key"])
+            index = jax.random.normal(index_key, (1, index_dim))
+            trainable, opt_state, loss, grad_norm = self._train_fn(
+                predict_fn=lambda trainable, x: predict_at(
+                    {**params, "trainable": trainable}, x, index
+                ),
+                update_fn=self.optimizer.update,
+                params=params["trainable"],
+                opt_state=opt_state,
+                x=x,
+                y=y,
+            )
+            params = {**params, "trainable": trainable, "key": key}
+            return params, opt_state, loss, grad_norm
+
+        self._train_step = jit(train_step)
+
+    def init_params(self, key: jax.Array) -> PyTree:
+        """Fresh parameters (see the class docstring). Pure; vmappable over key."""
+        enn_key, index_key, train_key = jax.random.split(key, 3)
+        _, prior, trainable = nnx.split(self._make_enn(enn_key), self._is_prior, ...)
+        return {
+            "trainable": trainable,
+            "prior": prior,
+            "indices": jax.random.normal(
+                index_key, (self.num_ensembles, self.index_dim)
+            ),
+            "key": jax.random.key_data(train_key),
+        }
+
+    def init_opt_state(self, params: PyTree) -> PyTree:
+        return self.optimizer.init(params["trainable"])
 
 
 class FSVGDEnsemble(ProbabilisticEnsembleModel):
