@@ -273,6 +273,16 @@ class Args:
                     "--offline-dataset needs --model enn (BLR places one RBF "
                     "center per stored datapoint)"
                 )
+        if self.fixed_data_iterations is not None:
+            if self.fixed_data_iterations < 1:
+                raise ValueError("--fixed-data-iterations must be at least 1")
+            if self.offline_dataset is None:
+                raise ValueError("--fixed-data-iterations needs --offline-dataset")
+            if self.agent == "model-free":
+                raise ValueError(
+                    "--fixed-data-iterations needs an agent that learns from the "
+                    "replay buffer, not --agent model-free"
+                )
 
 
 def candidate_configs(m):
