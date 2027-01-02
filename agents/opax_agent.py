@@ -646,7 +646,7 @@ class OpaxAgent:
 
         key: (B,) per-seed keys (run_online passes vsplit(key)).
         """
-        step = experience.size
+        step = experience.step # used only for logging
         buffer = experience.buffer
         # As the original ModelBasedAgent: count every model update before SAC trains,
         # whether or not it trains; agents reset during the first updates.
