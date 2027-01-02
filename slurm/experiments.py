@@ -606,6 +606,94 @@ brax_opax_mue_comparison = Experiment(
     ),
 )
 
+# D4RL HalfCheetah (exact MuJoCo 2.1.0 physics, environments/d4rl_remote.py) without
+# any data collection: refit the model on the dataset, plan, evaluate, 10 times.
+#   ppo_enn:       MUE, PPO in its ENN
+#   icem_enn:      OPAX's iCEM in the same ENN architecture, trained by OPAX
+#   icem_ensemble: OPAX's iCEM in its own ensemble
+D4RL_HC_DATASETS = ("medium-replay", "medium", "medium-expert", "random", "expert")
+_D4RL_FIXED = (
+    ("fixed_data_iterations", 10),
+    ("eval_episodes", 10),
+    ("eval_greedy", True),
+    ("clip_obs_to_data", True),
+)
+# Planner settings of brax_opax_mue_comparison's halfcheetah, but one particle: with a
+# deterministic env, particles differ only by a 1e-3 noise std.
+_D4RL_ICEM = (
+    ("agent", "opax"),
+    ("opax.num_samples", 200),
+    ("opax.num_elites", 20),
+    ("opax.horizon", 10),
+    ("opax.num_steps", 5),
+    ("opax.n_particles", 1),
+    ("opax.reset_model", False),
+)
+_D4RL_FIXED_ARMS = {
+    "ppo_enn": (("model.epinet.learnable_hidden_dim", 128),),
+    # MUE's ENN settings (config.ENNConfig; its minibatch is the episode length).
+    "icem_enn": (
+        *_D4RL_ICEM,
+        ("opax.model", "enn"),
+        ("opax.num_ensembles", 10),
+        ("opax.hidden_dim", 200),
+        ("opax.num_layers", 4),
+        ("opax.model_lr", 1e-3),
+        ("opax.model_weight_decay", 1e-2),
+        ("opax.model_batch_size", 1000),
+        ("opax.max_model_train_steps", 10_000),
+        ("opax.epinet.learnable_hidden_dim", 128),
+    ),
+    # Model settings of _OPAX_ICEM_BRAX.
+    "icem_ensemble": (
+        *_D4RL_ICEM,
+        ("opax.num_ensembles", 5),
+        ("opax.hidden_dim", 256),
+        ("opax.num_layers", 4),
+        ("opax.model_lr", 5e-5),
+        ("opax.model_batch_size", 64),
+        ("opax.max_model_train_steps", 7500),
+    ),
+}
+
+
+def _d4rl_fixed(arm, ds):
+    return RunConfig(
+        env="D4RL-HalfCheetah",
+        alpha=1.0,
+        beta=0.0,
+        mode="mean",
+        label=f"{arm}_{ds}",
+        overrides=(
+            *_D4RL_FIXED,
+            ("offline_dataset", f"d4rl:halfcheetah-{ds}-v2"),
+            *_D4RL_FIXED_ARMS[arm],
+        ),
+    )
+
+
+# 30 seeds as three experiments of 10 (seeds 0-9, 10-19, 20-29): the dataset is copied
+# per seed, and refitting OPAX on medium-expert with 30 needs ~47 GB. Labels match, so
+# passing all three to plot_learning_curves.py --root pools the seeds.
+d4rl_halfcheetah_fixed = tuple(
+    Experiment(
+        name=f"d4rl_halfcheetah_fixed_s{seed:02d}",
+        configs=tuple(
+            _d4rl_fixed(arm, ds) for arm in _D4RL_FIXED_ARMS for ds in D4RL_HC_DATASETS
+        ),
+        base_seed=seed,
+        num_seeds=10,
+        time_limit="7:00:00",
+        memory_gb=64,
+        vram_gb=40,
+        description=(
+            "D4RL HalfCheetah v2 (MuJoCo 2.1.0), no data collection: MUE (PPO) / OPAX "
+            f"(iCEM) in the ENN / OPAX in its ensemble x 5 datasets, from seed {seed}"
+        ),
+    )
+    for seed in (0, 10, 20)
+)
+
 # test experiment for launcher equivalence
 small_experiment = Experiment(
     name="small_experiment",
@@ -666,6 +754,7 @@ EXPERIMENTS: dict[str, Experiment] = {
         classic_opaxsac_mue_comparison,
         brax_reacher_opax_mue_comparison,
         brax_opax_mue_comparison,
+        *d4rl_halfcheetah_fixed,
         small_experiment,
     )
 }
