@@ -318,6 +318,7 @@ class OpaxAgent:
             pred_diff=config.pred_diff,
             beta=config.beta,
             lr=config.model_lr,
+            weight_decay=config.model_weight_decay,
         )
 
         self.optimizer = ICemTO(

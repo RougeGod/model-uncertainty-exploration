@@ -165,6 +165,7 @@ class OpaxConfig:
     # gradient steps, capped at max_model_train_steps, as the original
     # ModelBasedAgent.train_step.
     model_lr: float = 5e-4
+    model_weight_decay: float = 1e-4
 
     model_batch_size: int = 64
     model_epochs: int = 50
