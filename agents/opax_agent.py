@@ -15,6 +15,7 @@ from agents.base import Env, Experience
 from batching import seed_slice
 from config import OpaxConfig
 from logger import log_time
+from model_env import data_obs_bounds
 from opax.models.active_learning_model import ActiveLearningHUCRLModel
 from opax.optimizers.dummy_policy_optimizer import BestSequences
 from opax.optimizers.icem_trajectory_optimizer import ICemTO
@@ -223,6 +224,8 @@ def initial_model_props(
         scale_obs=jnp.ones(obs_shape, jnp.float32),
         scale_act=jnp.ones(act_shape, jnp.float32),
         scale_out=jnp.ones(obs_shape, jnp.float32),
+        obs_low=jnp.full(obs_shape, -jnp.inf, jnp.float32),
+        obs_high=jnp.full(obs_shape, jnp.inf, jnp.float32),
     )
 
 
@@ -270,7 +273,10 @@ class OpaxAgent:
         loggers,
         val_data=None,
         uncertainty_points=None,
+        clip_obs_to_data=False,
     ):
+        # Clip planned states to the buffer's per-dim obs range, as MUE's model env.
+        self.clip_obs_to_data = clip_obs_to_data
         # (obs, action) from validation.generate_opax_uncertainty_points, in the buffer
         # layout: logs the original's validation uncertainty after every update.
         self.uncertainty_points = uncertainty_points
@@ -820,7 +826,16 @@ class OpaxAgent:
                 v_pred = v_pred - v_obs
             metrics["dynamics_mae"] = jnp.mean(jnp.abs(v_pred - v_delta))
 
+        obs_low, obs_high = state.model_props.obs_low, state.model_props.obs_high
+        if self.clip_obs_to_data:
+            low, high = data_obs_bounds(obs, size)
+            next_low, next_high = data_obs_bounds(next_obs, size)
+            obs_low = jnp.minimum(low, next_low).astype(jnp.float32)
+            obs_high = jnp.maximum(high, next_high).astype(jnp.float32)
+
         new_props = ModelProperties(
+            obs_low=obs_low,
+            obs_high=obs_high,
             alpha=alpha.astype(jnp.float32),
             bias_obs=bias_obs,
             bias_act=bias_act,

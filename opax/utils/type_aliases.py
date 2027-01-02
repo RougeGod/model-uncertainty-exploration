@@ -1,3 +1,5 @@
+import math
+
 import jax
 from flax import struct
 
@@ -11,6 +13,9 @@ class ModelProperties:
     scale_obs: jax.Array | float = 1.0
     scale_act: jax.Array | float = 1.0
     scale_out: jax.Array | float = 1.0
+    # Range the HUCRL models clip predicted next obs to (raw units); no-op by default.
+    obs_low: jax.Array | float = -math.inf
+    obs_high: jax.Array | float = math.inf
 
 
 @struct.dataclass

@@ -564,6 +564,7 @@ def main(args: Args):
             loggers,
             val_data=val_data,
             uncertainty_points=uncertainty_points,
+            clip_obs_to_data=args.clip_obs_to_data,
         )
     else:
         # Offline has no real env to reset; "env" falls back to the dataset's

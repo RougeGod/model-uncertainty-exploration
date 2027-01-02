@@ -214,7 +214,7 @@ class HUCRLModel(BayesianDynamicsModel):
             # )
             next_obs = get_epistemic_estimate(mean, std, eta, rng)
         next_obs = next_obs * scale_out + bias_out + pred_diff * obs
-        return next_obs
+        return jnp.clip(next_obs, model_props.obs_low, model_props.obs_high)
 
     @staticmethod
     def _evaluate(
