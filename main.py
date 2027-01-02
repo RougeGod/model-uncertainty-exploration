@@ -21,6 +21,7 @@ from data import collate_rollout
 from environments import BRAX_BACKENDS, BRAX_ENVS, make_state_reconstruction_wrapper
 from environments.bsuite.deep_sea import DeepSea
 from environments.d4rl_remote import D4RL_ENVS, make_d4rl_env
+from fixed_data import run_fixed_data
 from logger import ExperimentLogger, log_eval, log_time
 from model_env import ModelEnvironment
 from models.base import head_out_features
@@ -429,6 +430,8 @@ def main(args: Args):
         model_minibatch_size = single_env_params.max_steps_in_episode
         max_steps = args.max_steps or (100_000 if is_brax else 1000)
         num_rollouts = max_steps // rollout_steps
+        if args.fixed_data_iterations is not None:
+            num_rollouts = 0  # so the buffer holds the offline data alone
         total_timesteps = num_rollouts * rollout_steps
         # Cap the rolling dataset buffer; the RBF feature bank places one center
         # per stored datapoint, so NUM_FEATURES (rbf) is derived from this same
@@ -603,6 +606,17 @@ def main(args: Args):
     if args.offline:
         agent_state, size = run_offline(
             agent, buffer, loggers, seed_keys, env, env_params, seed_dirs[0], args
+        )
+    elif args.fixed_data_iterations is not None:
+        agent_state, size = run_fixed_data(
+            agent,
+            env,
+            env_params,
+            eval_config,
+            loggers,
+            seed_keys,
+            offline,
+            args.fixed_data_iterations,
         )
     else:
         agent_state, size = run_online(

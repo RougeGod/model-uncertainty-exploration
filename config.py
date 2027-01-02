@@ -225,6 +225,10 @@ class Args:
     # $D4RL_DATA_DIR) or an .hdf5 path. The agent updates on them before the first
     # real-env rollout, then keeps them alongside the online data.
     offline_dataset: str | None = None
+    # Never collect data: repeat (refit the model on --offline-dataset, plan, evaluate
+    # in --env) this many times. The logging x-axis counts iterations. max_steps,
+    # steps_per_rollout, eval_every and checkpoint_every do not apply.
+    fixed_data_iterations: int | None = None
     debug: bool = False
     model_free: bool = False
     log_dir: str | None = None
